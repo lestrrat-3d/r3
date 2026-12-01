@@ -487,7 +487,16 @@ func (t Transform) validate() error {
 	if !t.t.isFinite() {
 		return ErrNonFinite
 	}
-	if !t.IsValid() {
+	// Keep these linear checks in sync with IsValid; TestValidateMatchesIsValid
+	// compares both paths. Reusing the finite translation check avoids a second one.
+	for _, v := range []Vec{t.ex, t.ey, t.ez} {
+		if !(math.Abs(v.Len()-1) <= orthoTol) {
+			return ErrNotOrthonormal
+		}
+	}
+	if !(math.Abs(t.ex.Dot(t.ey)) <= orthoTol) ||
+		!(math.Abs(t.ey.Dot(t.ez)) <= orthoTol) ||
+		!(math.Abs(t.ez.Dot(t.ex)) <= orthoTol) {
 		return ErrNotOrthonormal
 	}
 	return nil
