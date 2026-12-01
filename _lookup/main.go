@@ -19,6 +19,8 @@ func main() {
 	fmt.Fprintln(&out)
 	fmt.Fprintln(&out, "From the repository root, generate with `go run ./_lookup` and check with `go run ./_lookup -check`.")
 	fmt.Fprintln(&out)
+	fmt.Fprintln(&out, "This index covers the root package and omits tests, examples, and tooling.")
+	fmt.Fprintln(&out)
 	fmt.Fprintln(&out, "| Symbol | File | Description |\n|---|---|---|")
 	files, err := filepath.Glob("*.go")
 	check(err)
@@ -28,6 +30,9 @@ func main() {
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
 		check(err)
+		if f.Doc != nil {
+			fmt.Fprintf(&out, "| `package %s` | `%s` | %s |\n", f.Name.Name, path, doc.Synopsis(f.Doc.Text()))
+		}
 		for _, decl := range f.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
@@ -39,6 +44,12 @@ func main() {
 					recv := d.Recv.List[0].Type
 					if star, ok := recv.(*ast.StarExpr); ok {
 						recv = star.X
+					}
+					switch generic := recv.(type) {
+					case *ast.IndexExpr:
+						recv = generic.X
+					case *ast.IndexListExpr:
+						recv = generic.X
 					}
 					if id, ok := recv.(*ast.Ident); ok {
 						name = id.Name + "." + name

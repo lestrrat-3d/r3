@@ -2,8 +2,11 @@
 
 From the repository root, generate with `go run ./_lookup` and check with `go run ./_lookup -check`.
 
+This index covers the root package and omits tests, examples, and tooling.
+
 | Symbol | File | Description |
 |---|---|---|
+| `package r3` | `doc.go` | Package r3 is a self-contained coordinate-math layer for Euclidean 3-space (ℝ³): a [Vec] vector type, an orthonormal right-handed [Frame] that carries the bidirectional transform between a plane's local (u, v, w) coordinates and world (x, y, z), and a [Transform] that is a rigid motion of the space itself. |
 | `ErrDegenerateFrame` | `frame.go` | ErrDegenerateFrame is returned by [NewFrame] when its axes are zero or collinear, so no orthonormal frame can be built from them. |
 | `Frame` | `frame.go` | Frame is a right-handed orthonormal coordinate frame in world space: an origin plus two in-plane unit axes U and V. The normal N is always U × V and is derived, never stored, so the frame cannot disagree with its own normal. |
 | `NewFrame` | `frame.go` | NewFrame returns an orthonormal right-handed frame at origin whose first axis is along u and whose second axis lies in the u–v plane. |
