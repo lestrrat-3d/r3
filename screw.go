@@ -76,6 +76,11 @@ func (t Transform) Screw() (Screw, error) {
 	if err := t.validate(); err != nil {
 		return Screw{}, err
 	}
+	return t.screwValidated()
+}
+
+// screwValidated requires a transform that has already passed validate.
+func (t Transform) screwValidated() (Screw, error) {
 	if t.IsReflection() {
 		return Screw{}, ErrImproper
 	}
@@ -250,7 +255,7 @@ func (t Transform) Interpolate(to Transform, frac float64) (Transform, error) {
 	if err != nil {
 		return Transform{}, err
 	}
-	sc, err := rel.Screw()
+	sc, err := rel.screwValidated()
 	if err != nil {
 		return Transform{}, err
 	}
