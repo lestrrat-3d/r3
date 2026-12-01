@@ -310,6 +310,34 @@ func TestTransformInterpolate(t *testing.T) {
 	t.Parallel()
 	must := mustT(t)
 
+	t.Run("matches the public composition exactly", func(t *testing.T) {
+		rng := rand.New(rand.NewPCG(51, 52))
+		for range 200 {
+			from, to := randProper(t, rng), randProper(t, rng)
+			frac := rng.Float64()*3 - 1
+			inv, err := from.Inverse()
+			require.NoError(t, err)
+			rel, err := inv.Then(to)
+			require.NoError(t, err)
+			screw, err := rel.Screw()
+			require.NoError(t, err)
+			step, err := screw.At(frac)
+			require.NoError(t, err)
+			want, err := from.Then(step)
+			require.NoError(t, err)
+			got, err := from.Interpolate(to, frac)
+			require.NoError(t, err)
+			wb, gb := want.Basis(), got.Basis()
+			wv := []r3.Vec{wb.EX, wb.EY, wb.EZ, want.Translation()}
+			gv := []r3.Vec{gb.EX, gb.EY, gb.EZ, got.Translation()}
+			for i := range wv {
+				require.Equal(t, math.Float64bits(wv[i].X), math.Float64bits(gv[i].X))
+				require.Equal(t, math.Float64bits(wv[i].Y), math.Float64bits(gv[i].Y))
+				require.Equal(t, math.Float64bits(wv[i].Z), math.Float64bits(gv[i].Z))
+			}
+		}
+	})
+
 	t.Run("endpoints", func(t *testing.T) {
 		t.Parallel()
 		rng := rand.New(rand.NewPCG(5, 6))
