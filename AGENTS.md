@@ -1,3 +1,3 @@
-# Source lookup
+# Read first: lookup index
 
-Read `docs/lookup-index.md` first when locating code.
+Read `docs/lookup-index.md` before grepping. It maps exported symbols to source files.
