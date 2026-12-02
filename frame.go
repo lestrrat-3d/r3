@@ -308,13 +308,13 @@ func (f Frame) IsValid() bool {
 	if !f.origin.isFinite() {
 		return false
 	}
-	if !(math.Abs(f.u.Len()-1) <= orthoTol) {
+	if !(absCmp(f.u.Len()-1) <= orthoTol) {
 		return false
 	}
-	if !(math.Abs(f.v.Len()-1) <= orthoTol) {
+	if !(absCmp(f.v.Len()-1) <= orthoTol) {
 		return false
 	}
-	return math.Abs(f.u.Dot(f.v)) <= orthoTol
+	return absCmp(f.u.Dot(f.v)) <= orthoTol
 }
 
 // Equal reports whether f and o agree within tol, comparing the origin and both
