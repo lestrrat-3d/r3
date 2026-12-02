@@ -81,7 +81,7 @@ func (s SymmetricTensor) Rotate(by Transform) (SymmetricTensor, error) {
 // nonzero real vector v. It evaluates Sylvester's minors exactly for the
 // supplied float64 components, so rounding cannot admit a singular tensor.
 func (s SymmetricTensor) IsPositiveDefinite() bool {
-	_, _, ok := s.positiveMinors()
+	_, _, ok := s.positiveMinors(false)
 	return ok
 }
 
@@ -90,7 +90,7 @@ func (s SymmetricTensor) IsPositiveDefinite() bool {
 // when an inverse component cannot be represented as a finite float64. If
 // rounding loses positive definiteness, it returns ErrTensorPrecision.
 func (s SymmetricTensor) Inverse() (SymmetricTensor, error) {
-	cofactor, determinant, ok := s.positiveMinors()
+	cofactor, determinant, ok := s.positiveMinors(true)
 	if !ok {
 		return SymmetricTensor{}, ErrNotPositiveDefinite
 	}
@@ -114,7 +114,9 @@ func (s SymmetricTensor) Inverse() (SymmetricTensor, error) {
 	return inverse, nil
 }
 
-func (s SymmetricTensor) positiveMinors() ([6]*big.Rat, *big.Rat, bool) {
+// positiveMinors computes the cofactors needed for the determinant and,
+// when allCofactors is set, the remaining entries needed by Inverse.
+func (s SymmetricTensor) positiveMinors(allCofactors bool) ([6]*big.Rat, *big.Rat, bool) {
 	var zero [6]*big.Rat
 	if !isFinite(s.xx) || !isFinite(s.yy) || !isFinite(s.zz) ||
 		!isFinite(s.xy) || !isFinite(s.xz) || !isFinite(s.yz) {
@@ -130,10 +132,13 @@ func (s SymmetricTensor) positiveMinors() ([6]*big.Rat, *big.Rat, bool) {
 		return zero, nil, false
 	}
 	cxx := ratSub(ratMul(yy, zz), ratMul(yz, yz))
-	cyy := ratSub(ratMul(xx, zz), ratMul(xz, xz))
 	cxy := ratSub(ratMul(xz, yz), ratMul(xy, zz))
 	cxz := ratSub(ratMul(xy, yz), ratMul(xz, yy))
-	cyz := ratSub(ratMul(xy, xz), ratMul(xx, yz))
+	var cyy, cyz *big.Rat
+	if allCofactors {
+		cyy = ratSub(ratMul(xx, zz), ratMul(xz, xz))
+		cyz = ratSub(ratMul(xy, xz), ratMul(xx, yz))
+	}
 	determinant := new(big.Rat).Add(ratMul(xx, cxx), ratMul(xy, cxy))
 	determinant.Add(determinant, ratMul(xz, cxz))
 	if determinant.Sign() <= 0 {
