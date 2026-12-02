@@ -73,12 +73,24 @@ func (s SymmetricTensor) inverseDyadic() ([6]float64, error) {
 	if minExponent > 0 {
 		denominator.Lsh(&denominator, uint(minExponent))
 	}
+	// Strip a whole word of common powers before rational normalization.
+	var reducedDenominator big.Int
+	denShift := denominator.TrailingZeroBits()
 	for i := range c {
 		if minExponent < 0 {
 			c[i].Lsh(&c[i], uint(-minExponent))
 		}
+		divisor := &denominator
+		if denShift >= 64 {
+			shift := min(c[i].TrailingZeroBits(), denShift)
+			if shift >= 64 {
+				c[i].Rsh(&c[i], shift)
+				reducedDenominator.Rsh(&denominator, shift)
+				divisor = &reducedDenominator
+			}
+		}
 		var q big.Rat
-		q.SetFrac(&c[i], &denominator)
+		q.SetFrac(&c[i], divisor)
 		value, _ := q.Float64()
 		if !isFinite(value) {
 			return out, ErrNonFinite
