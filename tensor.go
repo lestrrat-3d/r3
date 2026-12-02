@@ -89,18 +89,9 @@ func (s SymmetricTensor) IsPositiveDefinite() bool {
 // when an inverse component cannot be represented as a finite float64. If
 // rounding loses positive definiteness, it returns ErrTensorPrecision.
 func (s SymmetricTensor) Inverse() (SymmetricTensor, error) {
-	cofactor, determinant, ok := s.positiveMinors(true)
-	if !ok {
-		return SymmetricTensor{}, ErrNotPositiveDefinite
-	}
-	var values [6]float64
-	for i, numerator := range cofactor {
-		exact := new(big.Rat).Quo(numerator, determinant)
-		value, _ := exact.Float64()
-		if !isFinite(value) {
-			return SymmetricTensor{}, ErrNonFinite
-		}
-		values[i] = value
+	values, err := s.inverseDyadic()
+	if err != nil {
+		return SymmetricTensor{}, err
 	}
 	inverse, err := NewSymmetricTensor(values[0], values[1], values[2],
 		values[3], values[4], values[5])
