@@ -11,7 +11,8 @@ func (s SymmetricTensor) positiveDyadic() bool {
 	if s.xx <= 0 || s.yy <= 0 || s.zz <= 0 {
 		return false
 	}
-	if tensorRaceFast && s.xy == 0 && s.xz == 0 && s.yz == 0 &&
+	// A finite diagonal tensor is positive definite exactly when its diagonal is positive.
+	if s.xy == 0 && s.xz == 0 && s.yz == 0 &&
 		isFinite(s.xx) && isFinite(s.yy) && isFinite(s.zz) {
 		return true
 	}
