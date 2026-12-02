@@ -11,6 +11,10 @@ func (s SymmetricTensor) positiveDyadic() bool {
 	if s.xx <= 0 || s.yy <= 0 || s.zz <= 0 {
 		return false
 	}
+	if tensorRaceFast && s.xy == 0 && s.xz == 0 && s.yz == 0 &&
+		isFinite(s.xx) && isFinite(s.yy) && isFinite(s.zz) {
+		return true
+	}
 	var mantissa [6]uint64
 	var exponent [6]int
 	minExponent := 2048
