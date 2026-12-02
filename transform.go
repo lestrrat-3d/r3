@@ -564,17 +564,17 @@ func (t Transform) IsValid() bool {
 		return false
 	}
 	for _, v := range []Vec{t.ex, t.ey, t.ez} {
-		if !(math.Abs(v.Len()-1) <= orthoTol) {
+		if !(absCmp(v.Len()-1) <= orthoTol) {
 			return false
 		}
 	}
-	if !(math.Abs(t.ex.Dot(t.ey)) <= orthoTol) {
+	if !(absCmp(t.ex.Dot(t.ey)) <= orthoTol) {
 		return false
 	}
-	if !(math.Abs(t.ey.Dot(t.ez)) <= orthoTol) {
+	if !(absCmp(t.ey.Dot(t.ez)) <= orthoTol) {
 		return false
 	}
-	return math.Abs(t.ez.Dot(t.ex)) <= orthoTol
+	return absCmp(t.ez.Dot(t.ex)) <= orthoTol
 }
 
 // IsReflection reports whether t reverses orientation, i.e. whether its
