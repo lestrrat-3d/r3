@@ -490,13 +490,13 @@ func (t Transform) validate() error {
 	// Keep these linear checks in sync with IsValid; TestValidateMatchesIsValid
 	// compares both paths. Reusing the finite translation check avoids a second one.
 	for _, v := range []Vec{t.ex, t.ey, t.ez} {
-		if !(math.Abs(v.Len()-1) <= orthoTol) {
+		if !(absCmp(v.Len()-1) <= orthoTol) {
 			return ErrNotOrthonormal
 		}
 	}
-	if !(math.Abs(t.ex.Dot(t.ey)) <= orthoTol) ||
-		!(math.Abs(t.ey.Dot(t.ez)) <= orthoTol) ||
-		!(math.Abs(t.ez.Dot(t.ex)) <= orthoTol) {
+	if !(absCmp(t.ex.Dot(t.ey)) <= orthoTol) ||
+		!(absCmp(t.ey.Dot(t.ez)) <= orthoTol) ||
+		!(absCmp(t.ez.Dot(t.ex)) <= orthoTol) {
 		return ErrNotOrthonormal
 	}
 	return nil
