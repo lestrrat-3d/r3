@@ -81,8 +81,7 @@ func (s SymmetricTensor) Rotate(by Transform) (SymmetricTensor, error) {
 // nonzero real vector v. It evaluates Sylvester's minors exactly for the
 // supplied float64 components, so rounding cannot admit a singular tensor.
 func (s SymmetricTensor) IsPositiveDefinite() bool {
-	_, _, ok := s.positiveMinors(false)
-	return ok
+	return s.positiveDyadic()
 }
 
 // Inverse returns the inverse of a positive-definite tensor. It returns
