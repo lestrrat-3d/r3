@@ -122,7 +122,7 @@ func (s SymmetricTensor) positiveMinors(allCofactors bool) ([6]*big.Rat, *big.Ra
 		!isFinite(s.xy) || !isFinite(s.xz) || !isFinite(s.yz) {
 		return zero, nil, false
 	}
-	if s.xx <= 0 {
+	if s.xx <= 0 || s.yy <= 0 || s.zz <= 0 {
 		return zero, nil, false
 	}
 	xx, yy, xy := ratOf(s.xx), ratOf(s.yy), ratOf(s.xy)
