@@ -122,15 +122,15 @@ func (s SymmetricTensor) positiveMinors(allCofactors bool) ([6]*big.Rat, *big.Ra
 		!isFinite(s.xy) || !isFinite(s.xz) || !isFinite(s.yz) {
 		return zero, nil, false
 	}
-	xx, yy, zz := ratOf(s.xx), ratOf(s.yy), ratOf(s.zz)
-	xy, xz, yz := ratOf(s.xy), ratOf(s.xz), ratOf(s.yz)
-	if xx.Sign() <= 0 {
+	if s.xx <= 0 {
 		return zero, nil, false
 	}
+	xx, yy, xy := ratOf(s.xx), ratOf(s.yy), ratOf(s.xy)
 	czz := ratSub(ratMul(xx, yy), ratMul(xy, xy))
 	if czz.Sign() <= 0 {
 		return zero, nil, false
 	}
+	zz, xz, yz := ratOf(s.zz), ratOf(s.xz), ratOf(s.yz)
 	cxx := ratSub(ratMul(yy, zz), ratMul(yz, yz))
 	cxy := ratSub(ratMul(xz, yz), ratMul(xy, zz))
 	cxz := ratSub(ratMul(xy, yz), ratMul(xz, yy))
