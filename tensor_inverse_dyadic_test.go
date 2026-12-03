@@ -66,6 +66,25 @@ func TestTensorInverseDyadicReference(t *testing.T) {
 	}
 }
 
+func TestTensorInverseDyadicZeroBeforeNonzero(t *testing.T) {
+	s := SymmetricTensor{xx: 4, yy: 5, zz: 6, xy: 0, xz: 1, yz: 1}
+	want, err := referenceInverse(s)
+	if err != nil {
+		t.Fatalf("reference inverse: %v", err)
+	}
+	got, err := s.Inverse()
+	if err != nil {
+		t.Fatalf("dyadic inverse: %v", err)
+	}
+	a := [6]float64{got.xx, got.yy, got.zz, got.xy, got.xz, got.yz}
+	b := [6]float64{want.xx, want.yy, want.zz, want.xy, want.xz, want.yz}
+	for i := range a {
+		if math.Float64bits(a[i]) != math.Float64bits(b[i]) {
+			t.Errorf("component %d: got %g, want %g", i, a[i], b[i])
+		}
+	}
+}
+
 func BenchmarkTensorInverseDyadic(b *testing.B) {
 	s, _ := NewSymmetricTensor(8, 9, 10, 0.25, -0.5, 0.75)
 	b.ReportAllocs()
