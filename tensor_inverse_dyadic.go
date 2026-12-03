@@ -38,10 +38,18 @@ func (s SymmetricTensor) inverseDyadic() ([6]float64, error) {
 		return s.inverseRational()
 	}
 	var x [6]big.Int
+	var unshifted big.Int
 	for i, v := range values {
-		x[i].SetUint64(mantissa[i])
-		if mantissa[i] != 0 {
-			x[i].Lsh(&x[i], uint(exponent[i]-minExponent))
+		if mantissa[i] == 0 {
+			continue
+		}
+		shift := uint(exponent[i] - minExponent)
+		if shift == 0 {
+			x[i].SetUint64(mantissa[i])
+		} else {
+			// Reuse the unshifted input and write the result into its own operand.
+			unshifted.SetUint64(mantissa[i])
+			x[i].Lsh(&unshifted, shift)
 		}
 		if math.Signbit(v) {
 			x[i].Neg(&x[i])
