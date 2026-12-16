@@ -208,6 +208,11 @@ func RotationAround(center, axis Vec, angle units.Value) (Transform, error) {
 //
 // The doubling is applied after the normal is scaled, component by component, so
 // it overflows only when a component of the offset itself is past MaxFloat64.
+//
+// The normal in all of this is mirror's as held ([Frame.N]), whose length is within
+// 4.3e-15 of 1 and not always 1. An offset that close to MaxFloat64 can therefore be
+// refused although the one of the exact plane is finite, and the reflection keeps a
+// distance to within 2e-14 of itself.
 func Reflection(mirror Frame) (Transform, error) {
 	// Checked ahead of IsValid — which would also reject it — so that a plane
 	// anchored nowhere is reported as the non-finite position it is, and not as a
@@ -248,6 +253,8 @@ func householder(v, n Vec) Vec {
 // FromFrame returns the transform that maps frame-local coordinates to world
 // coordinates: FromFrame(f).Apply(local) is f.ToWorld(local), and its inverse is
 // f.ToLocal. It is proper — a Frame is right-handed, so the determinant is +1.
+// It holds f's axes and normal as f does, so all of this is up to their rounding: it
+// keeps a distance to within 5e-15 of itself ([Frame.ToLocal] states the inverse).
 //
 // It returns [ErrDegenerateFrame] when f's axes are not orthonormal, and
 // [ErrNonFinite] when f's origin is not finite — the origin becomes the
@@ -517,6 +524,10 @@ func (t Transform) validate() error {
 // [FromBasis], the one door such a basis could come in through, orthonormalizes
 // what it admits. Round-tripping a point through Inverse therefore returns it to
 // within a few ulps, not to within the tolerance.
+//
+// A transform made by [FromFrame] or [Reflection] holds a frame's axes or normal,
+// which are orthonormal to rounding: there the transpose undoes the linear part to
+// within 4e-14 of a vector's length.
 //
 // It returns [ErrNonFinite] when the inverted translation overflows. Exactness
 // is not the same as safety: the inverse translation is −Lᵀ·t, and each of those

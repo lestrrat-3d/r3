@@ -45,6 +45,9 @@
 // why a normal transforms exactly like a direction ([Transform.ApplyDir]), with no
 // inverse transpose anywhere in the package.
 //
+// For [FromFrame] and [Reflection] that is up to the rounding of the frame's axes,
+// which they take as held: they keep a distance to within 2e-14 of itself.
+//
 // [Transform.Inverse] is EXACT — the transpose, never a solve — and that is a
 // claim about the arithmetic, not just the algebra. The transpose inverts a TRULY
 // orthonormal basis and nothing else: for a basis skewed by even 7e-10 it is an
