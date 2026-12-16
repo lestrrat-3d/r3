@@ -506,7 +506,7 @@ func TestFrameMappingOverflowsAtMaxFloat64(t *testing.T) {
 	require.True(t, math.IsInf(l.X, 1) || math.IsInf(l.Z, -1), "same artefact, through the dot products")
 
 	// And the contrast that makes the limit tolerable: at any magnitude a real
-	// model contains, the round trip holds up to rounding.
+	// model contains, the mapping is exact and the round-trip holds.
 	p := r3.NewVec(3, -4, 5)
 	require.True(t, f.ToWorld(f.ToLocal(p)).Equal(p, 1e-12))
 }

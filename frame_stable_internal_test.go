@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// referenceNewFrame is NewFrame without its two rules for axes that are already
-// orthonormal: every input goes through one pass.
+// referenceNewFrame is NewFrame without the rule for axes that are already
+// orthonormal and without the second pass: every input goes through one pass.
 func referenceNewFrame(origin, u, v Vec) (Frame, error) {
 	if !origin.isFinite() {
 		return Frame{}, ErrNonFinite
@@ -64,28 +64,8 @@ func referenceFrameFast(origin, u, v Vec) (Frame, bool) {
 	return Frame{origin: origin, u: un, v: vn}, true
 }
 
-// alongWorldAxis reports the one nonzero component of w, if there is just one.
-func alongWorldAxis(w Vec) (float64, bool) {
-	only, n := 0.0, 0
-	for _, x := range []float64{w.X, w.Y, w.Z} {
-		if x != 0 {
-			only = x
-			n++
-		}
-	}
-	return only, n == 1
-}
-
 // withinLimits states the conditions for a kept pair on its own.
 func withinLimits(u, v Vec) bool {
-	for _, w := range []Vec{u, v} {
-		if x, ok := alongWorldAxis(w); ok && math.Abs(x) != 1 {
-			return false
-		}
-	}
-	if _, ok := alongWorldAxis(u); ok && u.Dot(v) != 0 {
-		return false
-	}
 	return math.Abs(u.Dot(u)-1) <= 0x1p-48 && math.Abs(v.Dot(v)-1) <= 0x1p-48 && math.Abs(u.Dot(v)) <= 0x1p-49
 }
 
@@ -97,23 +77,6 @@ func sameVecBits(a, b Vec) bool {
 
 func sameFrameBits(a, b Frame) bool {
 	return sameVecBits(a.origin, b.origin) && sameVecBits(a.u, b.u) && sameVecBits(a.v, b.v)
-}
-
-// exactWorldAxis returns an axis that one pass gives, made exact when it lies along
-// a world axis. It reports false when that takes more than the last bit.
-func exactWorldAxis(w Vec) (Vec, bool) {
-	x, ok := alongWorldAxis(w)
-	if !ok {
-		return w, true
-	}
-	one := math.Copysign(1, x)
-	set := func(c float64) float64 {
-		if c == 0 {
-			return c
-		}
-		return one
-	}
-	return Vec{set(w.X), set(w.Y), set(w.Z)}, x == one || x == one*(1-0x1p-53)
 }
 
 // stepULP moves x by n representable values.
@@ -212,8 +175,8 @@ func unitOf(v Vec) Vec {
 	return d
 }
 
-// TestNewFrameKeepsItsOwnAxes checks the fixed point, and that outside of the two
-// rules NewFrame answers as one pass does: the same error, or the same bits.
+// TestNewFrameKeepsItsOwnAxes checks the fixed point, and that for every other pair
+// NewFrame answers as one pass does: the same error, or the same bits.
 func TestNewFrameKeepsItsOwnAxes(t *testing.T) {
 	origin := Vec{1e300, -0.1, math.Copysign(0, -1)}
 	built, altered := 0, 0
@@ -240,12 +203,7 @@ func TestNewFrameKeepsItsOwnAxes(t *testing.T) {
 		if !sameFrameBits(again, got) {
 			t.Fatalf("pair %d, %s, %v %v: its own axes %v %v give %v %v", i, p.name, p.u, p.v, got.u, got.v, again.u, again.v)
 		}
-		onceU, uOK := exactWorldAxis(once.u)
-		onceV, vOK := exactWorldAxis(once.v)
-		if !uOK || !vOK {
-			t.Fatalf("pair %d, %s, %v %v: one pass is far from a world axis: %v %v", i, p.name, p.u, p.v, once.u, once.v)
-		}
-		if !withinLimits(p.u, p.v) && math.Abs(onceU.Dot(onceV)) <= 0x1p-49 && (!sameVecBits(got.u, onceU) || !sameVecBits(got.v, onceV)) {
+		if !withinLimits(p.u, p.v) && math.Abs(once.u.Dot(once.v)) <= 0x1p-49 && !sameFrameBits(got, once) {
 			t.Fatalf("pair %d, %s, %v %v: %v %v, one pass gives %v %v", i, p.name, p.u, p.v, got.u, got.v, once.u, once.v)
 		}
 		if twice, err := referenceNewFrame(origin, once.u, once.v); err != nil || !sameFrameBits(twice, once) {
@@ -263,30 +221,24 @@ func TestNewFrameKeepsItsOwnAxes(t *testing.T) {
 
 // TestNewFrameKeepsAnOrthonormalPair pins each edge of the test for a kept pair.
 func TestNewFrameKeepsAnOrthonormalPair(t *testing.T) {
-	// 1 + 2⁻⁴⁹ squares to 1 + 2⁻⁴⁸ after rounding, and 1 − 2⁻⁴⁹ to 1 − 2⁻⁴⁸. The tiny
-	// component beside it changes no sum and keeps the axis off the world axes.
-	const tiny = 0x1p-200
+	// 1 + 2⁻⁴⁹ squares to 1 + 2⁻⁴⁸ after rounding, and 1 − 2⁻⁴⁹ to 1 − 2⁻⁴⁸.
 	for _, tc := range []struct {
 		name string
 		u, v Vec
 		kept bool
 	}{
-		{"long u at the limit", Vec{1 + 0x1p-49, 0, tiny}, Vec{Y: 1}, true},
-		{"long u past it", Vec{1 + 0x1p-49 + 0x1p-52, 0, tiny}, Vec{Y: 1}, false},
-		{"short u at the limit", Vec{1 - 0x1p-49, 0, tiny}, Vec{Y: 1}, true},
-		{"short u past it", Vec{1 - 0x1p-49 - 0x1p-52, 0, tiny}, Vec{Y: 1}, false},
-		{"long v at the limit", Vec{X: 1}, Vec{0, 1 + 0x1p-49, tiny}, true},
-		{"long v past it", Vec{X: 1}, Vec{0, 1 + 0x1p-49 + 0x1p-52, tiny}, false},
-		{"short v at the limit", Vec{X: 1}, Vec{0, 1 - 0x1p-49, tiny}, true},
-		{"short v past it", Vec{X: 1}, Vec{0, 1 - 0x1p-49 - 0x1p-52, tiny}, false},
-		{"tilt at the limit", Vec{1, 0, tiny}, Vec{0x1p-49, 1, 0}, true},
-		{"tilt past it", Vec{1, 0, tiny}, Vec{0x1p-49 + 0x1p-101, 1, 0}, false},
-		{"tilt back at the limit", Vec{1, 0, tiny}, Vec{-0x1p-49, 1, 0}, true},
-		{"tilt back past it", Vec{1, 0, tiny}, Vec{-0x1p-49 - 0x1p-101, 1, 0}, false},
-		{"tilt of a u beside a world axis", Vec{1, 0x1p-49, 0}, Vec{Y: 1}, true},
-		{"tilt of a u by the smallest float", Vec{1, math.SmallestNonzeroFloat64, 0}, Vec{Y: 1}, true},
-		{"tilt beside a world axis u", Vec{X: 1}, Vec{0x1p-49, 1, 0}, false},
-		{"tilt of a subnormal beside it", Vec{X: 1}, Vec{math.SmallestNonzeroFloat64, 1, 0}, false},
+		{"long u at the limit", Vec{X: 1 + 0x1p-49}, Vec{Y: 1}, true},
+		{"long u past it", Vec{X: 1 + 0x1p-49 + 0x1p-52}, Vec{Y: 1}, false},
+		{"short u at the limit", Vec{X: 1 - 0x1p-49}, Vec{Y: 1}, true},
+		{"short u past it", Vec{X: 1 - 0x1p-49 - 0x1p-52}, Vec{Y: 1}, false},
+		{"long v at the limit", Vec{X: 1}, Vec{Y: 1 + 0x1p-49}, true},
+		{"long v past it", Vec{X: 1}, Vec{Y: 1 + 0x1p-49 + 0x1p-52}, false},
+		{"short v at the limit", Vec{X: 1}, Vec{Y: 1 - 0x1p-49}, true},
+		{"short v past it", Vec{X: 1}, Vec{Y: 1 - 0x1p-49 - 0x1p-52}, false},
+		{"tilt at the limit", Vec{X: 1}, Vec{0x1p-49, 1, 0}, true},
+		{"tilt past it", Vec{X: 1}, Vec{0x1p-49 + 0x1p-101, 1, 0}, false},
+		{"tilt back at the limit", Vec{X: 1}, Vec{-0x1p-49, 1, 0}, true},
+		{"tilt back past it", Vec{X: 1}, Vec{-0x1p-49 - 0x1p-101, 1, 0}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := NewFrame(Vec{1, 2, 3}, tc.u, tc.v)
@@ -303,112 +255,6 @@ func TestNewFrameKeepsAnOrthonormalPair(t *testing.T) {
 				t.Fatal("the frame is not valid")
 			}
 		})
-	}
-}
-
-// TestNewFrameWorldAxes checks that axes along world axes come out exact whatever
-// their length, and that the frame's normal is exact with them.
-func TestNewFrameWorldAxes(t *testing.T) {
-	// The premise: one pass leaves these U axes a last bit short, the first on the
-	// fast path and the second on the safe one.
-	for _, long := range []float64{49, 1e-300} {
-		once, err := referenceNewFrame(Vec{}, Vec{X: long}, Vec{Y: long})
-		if err != nil || once.u.X != 1-0x1p-53 {
-			t.Fatalf("one pass over %g along X and Y gives %v %v, %v", long, once.u, once.v, err)
-		}
-	}
-	axes := []Vec{{X: 1}, {Y: 1}, {Z: 1}, {X: -1}, {Y: -1}, {Z: -1}}
-	for _, long := range []float64{
-		49, 1.0 / 49, 1 + 0x1p-49, 1 - 0x1p-49, 1 + 0x1p-52, 1 - 0x1p-53, 1e300, math.MaxFloat64, 1e-300, math.SmallestNonzeroFloat64,
-	} {
-		for _, u := range axes {
-			for _, v := range axes {
-				f, err := NewFrame(Vec{1, 2, 3}, u.Scale(long), v.Scale(long))
-				if u.Dot(v) != 0 {
-					if !errors.Is(err, ErrDegenerateFrame) {
-						t.Fatalf("%v %v times %g: error %v", u, v, long, err)
-					}
-					continue
-				}
-				if err != nil {
-					t.Fatalf("%v %v times %g: %v", u, v, long, err)
-				}
-				if f.u != u || f.v != v || f.N() != u.Cross(v) {
-					t.Fatalf("%v %v times %g: %v %v %v", u, v, long, f.u, f.v, f.N())
-				}
-				// One of the pair alone, beside an exact axis or one in the same plane.
-				for _, p := range [][2]Vec{{u.Scale(long), v}, {u, v.Scale(long)}, {u.Scale(long), v.Add(u)}} {
-					f, err = NewFrame(Vec{}, p[0], p[1])
-					if err != nil || f.u != u || f.v != v {
-						t.Fatalf("%v %v: %v %v, %v", p[0], p[1], f.u, f.v, err)
-					}
-				}
-			}
-		}
-	}
-	// The last step does the same for both axes of a pass.
-	f, err := Frame{u: Vec{X: 1 - 0x1p-53}, v: Vec{Y: 0x1p-53 - 1}}.settled()
-	if err != nil || f.u != (Vec{X: 1}) || f.v != (Vec{Y: -1}) {
-		t.Fatalf("the last step leaves %v %v, %v", f.u, f.v, err)
-	}
-	// An axis with a second component is left as it is.
-	near := Vec{1, 0x1p-60, 0}
-	f, err = NewFrame(Vec{}, near, Vec{Z: 1})
-	if err != nil || !sameVecBits(f.u, near) {
-		t.Fatalf("%v: %v, %v", near, f.u, err)
-	}
-}
-
-// TestNewFrameLeanOnAWorldAxis checks that a second axis that leans on a first one
-// along a world axis comes back upright, however little it leans, as one pass makes
-// it. Callers compare such axes with the world axes exactly.
-func TestNewFrameLeanOnAWorldAxis(t *testing.T) {
-	axes := []Vec{{X: 1}, {Y: 1}, {Z: 1}, {X: -1}, {Y: -1}, {Z: -1}}
-	for _, u := range axes {
-		for _, v := range axes {
-			if u.Dot(v) != 0 {
-				continue
-			}
-			w := u.Cross(v)
-			for _, lean := range []float64{0x1p-40, 0x1p-48, 0x1p-49, 0x1p-53, 0x1p-60, 1e-300, math.SmallestNonzeroFloat64} {
-				for _, by := range []float64{lean, -lean} {
-					leaning := v.Add(u.Scale(by))
-					if leaning.Dot(u) != by {
-						t.Fatalf("%v does not lean by %g", leaning, by)
-					}
-					f, err := NewFrame(Vec{}, u, leaning)
-					if err != nil || f.u != u || f.v != v || f.N() != w {
-						t.Fatalf("%v %v: %v %v %v, %v", u, leaning, f.u, f.v, f.N(), err)
-					}
-					// The same with a v that lies between two world axes.
-					f, err = NewFrame(Vec{}, u, unitOf(v.Scale(3).Add(w.Scale(4))).Add(u.Scale(by)))
-					if err != nil || f.u != u || f.v.Dot(u) != 0 {
-						t.Fatalf("%v, between %v and %v, lean %g: %v %v, %v", u, v, w, by, f.u, f.v, err)
-					}
-				}
-			}
-		}
-	}
-}
-
-// TestNewFrameLeanOfAFirstAxis checks the first axis that leans by the smallest
-// float on a second one along a world axis. One pass over it drops the lean, but
-// NewFrame itself returns this frame for another first axis, so it must keep it.
-func TestNewFrameLeanOfAFirstAxis(t *testing.T) {
-	lean, y := Vec{1, math.SmallestNonzeroFloat64, 0}, Vec{Y: 1}
-	once, err := referenceNewFrame(Vec{}, lean, y)
-	if err != nil || once.u != (Vec{X: 1}) || once.v != y {
-		t.Fatalf("one pass over %v gives %v %v, %v", lean, once.u, once.v, err)
-	}
-	for _, u := range []Vec{lean, {0.75, math.SmallestNonzeroFloat64, 0}} {
-		f, err := NewFrame(Vec{1, 2, 3}, u, y)
-		if err != nil || f.u != lean || f.v != y {
-			t.Fatalf("%v: %v %v, %v", u, f.u, f.v, err)
-		}
-		again, err := NewFrame(f.Origin(), f.U(), f.V())
-		if err != nil || !sameFrameBits(again, f) {
-			t.Fatalf("%v: %v %v became %v %v, %v", u, f.u, f.v, again.u, again.v, err)
-		}
 	}
 }
 

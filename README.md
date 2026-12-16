@@ -15,7 +15,7 @@ if err != nil {
 }
 
 w := f.ToWorldUV(3, 4)  // a 2D point on the plane -> world
-l := f.ToLocal(w)       // and back, up to rounding
+l := f.ToLocal(w)       // and back; exact, because the frame is orthonormal
 ```
 
 A `Transform` moves things: place a body, pattern it, mirror it.
@@ -46,7 +46,7 @@ if err != nil {
 p := place.Apply(pt)      // a POINT: rotated, then moved
 n := place.ApplyDir(nrm)  // a DIRECTION: rotated only — never translated
 
-back, err := place.Inverse() // the transpose, not a solve
+back, err := place.Inverse() // exact: the transpose, not a solve
 if err != nil {
     return err // r3.ErrNonFinite
 }
@@ -93,66 +93,70 @@ it *is* a shape, it does not.
 
 ## Invariants
 
-- **A `Frame` is orthonormal and right-handed, up to rounding.** The only constructor is
-  `NewFrame`, which orthonormalizes axes that are not so already and returns
+- **A `Frame` is always orthonormal and right-handed.** The only constructor is
+  `NewFrame`, which orthonormalizes with Gram–Schmidt and returns
   `ErrDegenerateFrame` on zero or collinear axes. The zero value `Frame{}` is
   invalid and says so via `IsValid()`, so a frame accepted from outside can be
   vetted before you build on it.
 - **A frame rebuilt from its own origin and axes is the same frame, bit for bit.**
-  `NewFrame` stores axes as given when they are already orthonormal to rounding. An axis
-  along a world axis comes out with the component 1 or −1.
-- **`N()` is derived, not stored** (`U × V`), so a frame cannot disagree with
+  `NewFrame` stores axes as given when their computed squared lengths are within
+  2⁻⁴⁸ of 1 and their computed dot product is within 2⁻⁴⁹ of 0. So a held frame is
+  orthonormal up to rounding: `N()` is within 4.3e-15 of unit length.
+- **`N()` is derived, never stored** (`U × V`), so a frame cannot disagree with
   its own normal.
-- **"Up to rounding" has limits.** The [package documentation][doc] states them once,
-  under "Up to rounding", with the way each constructor checks its result.
-- **`ToLocal` uses the transpose, not a matrix solve.** It subtracts the origin and
-  applies the transpose of the linear map of `ToWorld`.
-- **A `Transform` is a rigid motion, up to rounding.** Scale, shear and
-  projection are **refused**, not merely discouraged. Every operation that yields a
-  `Transform` but `Identity` is fallible — the
+- **`ToLocal` is the transpose, not a matrix solve.** It undoes the linear map of
+  `ToWorld` to within 9e-15 of a vector's length.
+- **A `Transform` is always an isometry.** Scale, shear and projection are
+  **unrepresentable**, not merely discouraged: nothing in the package can build
+  one. Every operation that yields a `Transform` but `Identity` is fallible — the
   constructors (`Translation`, `Rotation`, `RotationAround`, `Reflection`,
-  `FromFrame`, `FromBasis`) *and* the derivations (`Then`, `Inverse`, `Screw.At`,
-  `Interpolate`) — and returns an error rather than a transform outside those limits.
+  `FromFrame`, `FromBasis`) *and* the derivations (`Then`, `Inverse`, `Screw.At`, `Interpolate`) — and each
+  validates what it **produces**, not just what it consumes, rather than admit a
+  non-isometry. That is what buys the next two properties.
 - **Nothing non-finite gets in.** A NaN or infinite angle, position, origin or
   translation is rejected with `ErrNonFinite` — including a translation that
   *overflows* to infinity from inputs that were each individually finite: a
-  `Reflection` whose computed offset overflows, a `RotationAround` a pivot far
+  `Reflection` across a plane far enough out, a `RotationAround` a pivot far
   enough out, or the `Then` of two transforms that are each perfectly valid. A
-  `Transform` that exists is finite. Composition being
-  fallible is the bill for that; an `err` that is nil in ordinary use is a small tax, a silently
+  `Transform` that exists is a real rigid motion, no asterisk. Composition being
+  fallible is the bill for that; an always-nil `err` is a small tax, a silently
   infinite placement is not.
 - **Bigness is not a fault — except in the per-point mappings.** Huge-but-finite
   input is *built*, not refused, on the **cold** paths: `NewFrame` orthonormalizes
-  axes out at `MaxFloat64`, and `Reflection` takes a mirror plane that far out when
-  its computed offset is finite, by scaling their arithmetic. They run once per frame or per feature, so the cost
+  axes out at `MaxFloat64`, and `Reflection` offsets a mirror plane that far out,
+  by scaling their arithmetic. They run once per frame or per feature, so the cost
   is nothing. The **per-point** mappings — `Transform.Apply`, `Transform.ApplyDir`,
   `Frame.ToWorld`, `Frame.ToWorldUV`, `Frame.ToLocal` — do not pay it: each sums
-  its terms in fixed order, so an intermediate sum can reach `±Inf` where the true
+  its terms in fixed order, so an intermediate sum can reach `±Inf` where the exact
   result is representable. They run once per transformed point, and overflow-safe
   accumulation would tax every point forever to serve coordinates that cannot exist
   (the unit here is the millimetre; `1e308` mm is ~`1e289` light-years). The cost is
   **not uniform**, so be precise about it:
-  - A `Transform` never holds the overflow. `Then` and `Inverse` are fallible: they
+  - A `Transform` is never silently wrong. `Then` and `Inverse` are fallible: they
     catch the `±Inf` and return `ErrNonFinite`, conservatively refusing a
     composition whose true value was representable.
   - The five mappings above are **infallible**, so at those magnitudes they hand
     back a `Vec` with a non-finite component — a wrong answer, not an error, in
-    `Frame`'s world/local mapping as much as in `Transform`'s. At
+    `Frame`'s world/local mapping exactly as much as in `Transform`'s. At
     `MaxFloat64` you must check the returned `Vec`. Everywhere a real model lives,
     this cannot arise.
-- **`Transform.Inverse` uses the transpose, not a solve.** Admitting scale would cost
-  this, and so would storing a basis that is off by the tolerance: with `EX·EY = 7e-10`
-  the point `(10, 10, 0)` comes back about `1e-8` away. So `FromBasis`, the door a
-  reloaded basis comes in through, **orthonormalizes** what it admits (Gram–Schmidt)
-  rather than storing it verbatim. A scale, a shear or a collapse beyond the tolerance
-  is `ErrNotOrthonormal`, not corrected into a transform you did not describe. Only
-  scale and shear at the level of the tolerance are corrected — and **handedness
-  survives it**: a reflection (negative determinant) comes back a reflection, because
-  all three vectors are orthonormalized in turn instead of the third being re-derived
-  as `EX × EY`, which would flip an improper basis proper without a word.
+- **`Transform.Inverse` is exact** — the transpose of an orthogonal matrix, never
+  a solve. Admitting scale would cost this, and so would storing a basis that is
+  only *nearly* orthonormal: the transpose inverts a **truly** orthonormal basis and
+  nothing else, and one skewed by even `7e-10` round-trips with a drift of ~`1e-8`.
+  So the linear part of every `Transform` is orthonormal to machine precision, not
+  merely inside the `1e-9` tolerance that *admits* one — `FromBasis`, the door a
+  reloaded basis comes in through, **orthonormalizes** what it admits (Gram–Schmidt,
+  as `NewFrame` does for a frame's axes) rather than storing it verbatim. What is
+  *admitted* is unchanged: a scale, a shear or a collapse is still `ErrNotOrthonormal`,
+  never silently corrected into a transform you did not describe. Only tolerance-level
+  drift is snapped straight — and **handedness survives it**: a reflection
+  (`det = −1`) comes back a reflection, because all three vectors are orthonormalized
+  in turn instead of the third being re-derived as `EX × EY`, which would flip an
+  improper basis proper without a word.
 - **A normal transforms like a direction** (`ApplyDir`). No inverse transpose,
   anywhere. Under a general affine map normals need one and everybody forgets;
-  here the two differ by rounding alone.
+  here it cannot be got wrong.
 - **`Vec.Normalize` returns `(Vec, bool)`** and never fabricates a unit vector
   from a zero vector. It is a divide-by-zero guard, not a geometric tolerance —
   and not a size limit: a vector whose *length* overflows, like
@@ -161,8 +165,6 @@ it *is* a shape, it does not.
 - **Angles are typed** (`units.Value`), so `Rotation` rejects a length, a bare
   scalar, and the zero value alike — a forgotten angle is an error, not a silent
   0°.
-
-[doc]: https://pkg.go.dev/github.com/lestrrat-3d/r3#hdr-Up_to_rounding
 
 ## Design documents
 

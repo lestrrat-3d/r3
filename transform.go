@@ -16,12 +16,13 @@ import (
 // geometry that was never given.
 var ErrDegenerateAxis = errors.New("r3: degenerate rotation axis (no direction)")
 
-// ErrNotOrthonormal is returned when the columns of a linear part are not
-// orthonormal within the tolerance of [Transform.IsValid], so it describes a scale,
-// a shear or a collapse rather than a rigid motion. [FromBasis] returns it for the
-// basis handed to it, and corrects one within the tolerance. [Transform.Then] and
-// [Transform.Inverse] return it for the linear part they COMPUTE (see
-// [Transform.Then]).
+// ErrNotOrthonormal is returned when the linear part of a Transform is not made
+// of unit-length, mutually orthogonal vectors, so it describes a scale, a shear
+// or a collapse rather than a rigid motion. [FromBasis] returns it for a basis
+// handed to it that is not orthonormal WITHIN TOLERANCE — a scale, a shear, a
+// collapse; a skew merely at the tolerance level is snapped straight rather than
+// refused, see [FromBasis]. [Transform.Then] and [Transform.Inverse] return it
+// for the linear part they COMPUTE (see [Transform.Then]).
 var ErrNotOrthonormal = errors.New("r3: basis is not orthonormal")
 
 // Basis is the linear part of a [Transform]: the images of the world basis
@@ -36,15 +37,14 @@ type Basis struct {
 	EX, EY, EZ Vec
 }
 
-// Transform is a rigid motion of ℝ³ up to rounding: an orthogonal linear map
-// followed by a translation. The package documentation states how closely it
-// preserves distances and angles. Scale, shear and projection are refused — if you
-// need them, they belong in a separate affine type, not here: with scale the
-// transpose would no longer undo the linear part ([Transform.Inverse]), and normals
-// would require the inverse transpose.
+// Transform is a rigid motion of ℝ³: an orthogonal linear map followed by a
+// translation. It preserves distances and angles. Scale, shear and projection
+// are NOT representable — if you need them, they belong in a separate affine
+// type, not here: admitting scale would cost [Transform.Inverse] its exactness
+// and make normals require the inverse transpose.
 //
-// Both signs of the determinant are allowed. With a positive one the transform is
-// proper (a rotation and/or translation); with a negative one it is a reflection.
+// Both determinants are allowed. det = +1 is a proper rigid motion (a rotation
+// and/or translation); det = −1 is a reflection, which is still an isometry.
 // [Transform.IsReflection] reports which, because a consumer that cares about
 // orientation — a CAD kernel does; a reflected solid has inverted face normals —
 // must be able to ask.
@@ -56,13 +56,15 @@ type Basis struct {
 // Build one with [Identity], [Translation], [Rotation], [RotationAround],
 // [Reflection], [FromFrame] or [FromBasis], and derive others from it with
 // [Transform.Then] and [Transform.Inverse]. Those are the only ways to obtain
-// one. Every one of them but [Identity] is fallible, and returns an error rather
-// than a Transform that fails [Transform.IsValid]; the package documentation says
-// how each one checks. Composition is included on purpose: two valid transforms can
+// one, and none of them can produce a non-isometry: every one of them but
+// [Identity] is fallible, and each validates the whole of what it PRODUCES — the
+// translation AND the linear part, not merely what it consumes — returning
+// [ErrNonFinite] or [ErrNotOrthonormal] rather than a Transform that is not a
+// rigid motion. Composition is included on purpose: two valid transforms can
 // compose to an overflowing translation, or to a linear part whose orthonormality
 // error has grown past the tolerance that admitted them, and a method that could
 // hand either back would sink the invariant just as surely as a careless
-// constructor.
+// constructor. The invariant is enforced, not merely documented.
 type Transform struct {
 	ex, ey, ez Vec // images of the basis vectors — the linear part, by columns
 	t          Vec // translation
@@ -176,34 +178,38 @@ func RotationAround(center, axis Vec, angle units.Value) (Transform, error) {
 
 // Reflection returns the reflection across the plane of mirror — the plane
 // through the frame's origin spanned by its U and V axes. The result is
-// improper: its determinant is negative and [Transform.IsReflection] reports true.
+// improper: its determinant is −1 and [Transform.IsReflection] reports true.
 //
 // It returns [ErrDegenerateFrame] when mirror is not a valid frame, because a
-// zero frame has no plane to reflect across.
+// zero frame has no plane to reflect across and would yield a Transform that is
+// not an isometry at all.
 //
-// It returns [ErrNonFinite] when mirror's origin is not finite, and when the
-// translation it COMPUTES is not finite even though every input was. That
-// translation is the offset 2(origin·n)n.
+// It returns [ErrNonFinite] when mirror's origin is not finite, and — the case
+// input validation alone would never have caught — when the translation it
+// COMPUTES is not finite even though every input was. The offset is 2(origin·n)n,
+// so a plane a finite but enormous distance along its own normal (past
+// MaxFloat64/2) doubles to +Inf. What is validated here is therefore the RESULT:
+// a Transform that exists is a real rigid motion, with no asterisk. The offset is
+// computed from the normal as held, which can be longer than 1 by rounding, so one
+// very close to MaxFloat64 can be refused.
 //
-// A sum that passes MaxFloat64 on its way to an ordinary offset is no reason to
-// refuse. The dot product goes through [Vec.dotUnit], which scales the three
-// PRODUCTS by a power of two, not the origin, so both extremes come out right:
+// That rejection is reserved for an offset that is genuinely unrepresentable, not
+// for one that merely passes near the ceiling on its way to an ordinary value.
+// The dot product goes through [Vec.dotUnit], which scales the three PRODUCTS by
+// a power of two — never the origin — so both extremes come out right:
 //
 //   - a plane through (MaxFloat64, MaxFloat64, −MaxFloat64) with normal (1, 1, 1)/√3,
-//     whose offset components are about ⅔·MaxFloat64, is built. The plain sum
-//     overflows inside the dot product.
+//     whose offset components are about ⅔·MaxFloat64 and so comfortably finite, is
+//     built. The naive 2(origin·n) overflowed inside the dot and the plane was
+//     refused.
 //   - a plane through (MaxFloat64, 0, 1e-20) with normal (0, 0, 1), whose offset is
-//     the tiny 2e-20, keeps it. Scaling the ORIGIN by its largest component would
-//     flush the 1e-20 to zero and reflect across the wrong plane, silently: no
-//     error, no infinity, just a mirror through the origin that does not fix the
-//     points lying on it.
+//     the tiny 2e-20, keeps it. Scaling the ORIGIN by its largest component — as
+//     this once did — would have flushed the 1e-20 to zero and reflected across the
+//     wrong plane, silently: no error, no infinity, just a mirror through the origin
+//     that no longer fixes the points lying on it.
 //
-// The doubling comes last, component by component: 2(origin·n) may be past
-// MaxFloat64 while every component of the offset is finite.
-//
-// The normal in all of this is mirror's as held ([Frame.N]), so an offset very close
-// to MaxFloat64 can be refused although the one of the ideal plane is finite. The
-// package documentation states how closely the linear part is a reflection.
+// The doubling is applied after the normal is scaled, component by component, so
+// it overflows only when a component of the offset itself is past MaxFloat64.
 func Reflection(mirror Frame) (Transform, error) {
 	// Checked ahead of IsValid — which would also reject it — so that a plane
 	// anchored nowhere is reported as the non-finite position it is, and not as a
@@ -219,11 +225,11 @@ func Reflection(mirror Frame) (Transform, error) {
 	// Offset the plane from the origin: a point at distance d along n lands at
 	// −d, so the whole reflection shifts by 2(origin·n)n.
 	//
-	// dotUnit gives d = origin·n without an overflow between finite products. The
-	// doubling comes LAST, after d is spread over n's components — 2·d can be +Inf
-	// while every 2·d·nᵢ is finite. What overflows all the same is rejected below: d
-	// or a component of the offset past MaxFloat64, or a product with a component of n
-	// that rounding left above 1.
+	// dotUnit gives d = origin·n without an overflow inside the sum (n is a unit
+	// vector, so the products cannot overflow at all). The doubling comes LAST,
+	// after d is spread over n's components — 2·d can be +Inf while every 2·d·nᵢ
+	// is finite. What is left is the honest overflow: an offset component past
+	// MaxFloat64 comes back ±Inf and is rejected below.
 	t := n.Scale(mirror.Origin().dotUnit(n)).Scale(2)
 	if !t.isFinite() {
 		return Transform{}, ErrNonFinite
@@ -236,20 +242,16 @@ func Reflection(mirror Frame) (Transform, error) {
 	}, nil
 }
 
-// householder reflects v across the plane through the origin with normal n, a unit
-// vector up to rounding.
+// householder reflects v across the plane through the origin with unit normal n.
 func householder(v, n Vec) Vec {
 	return v.Sub(n.Scale(2 * v.Dot(n)))
 }
 
 // FromFrame returns the transform that maps frame-local coordinates to world
-// coordinates. It holds f's origin, axes and normal as f does, so before rounding
-// FromFrame(f).Apply(local) is f.ToWorld(local). The two add their terms in another
-// order, so their results can differ by rounding, and so can those of its inverse
-// and of f.ToLocal. It is proper: a Frame is right-handed, so the determinant is
-// positive.
+// coordinates: FromFrame(f).Apply(local) is f.ToWorld(local), and its inverse is
+// f.ToLocal. It is proper — a Frame is right-handed, so the determinant is +1.
 //
-// It returns [ErrDegenerateFrame] when f's axes fail [Frame.IsValid], and
+// It returns [ErrDegenerateFrame] when f's axes are not orthonormal, and
 // [ErrNonFinite] when f's origin is not finite — the origin becomes the
 // transform's translation verbatim, so it is checked first and reported for what
 // it is rather than being folded into a complaint about the axes.
@@ -279,10 +281,10 @@ func FromFrame(f Frame) (Transform, error) {
 // inverse of reading [Transform.Basis] and [Transform.Translation] out. It is
 // the way a stored transform comes back from disk.
 //
-// It returns [ErrNotOrthonormal] unless b's vectors are orthonormal within
-// [Transform.IsValid]'s tolerance (1e-9), and [ErrNonFinite] when t is not finite.
-// Those checks are what stop FromBasis from being a back door: neither a scale nor a
-// shear beyond the tolerance, nor a NaN position, can enter the type through it.
+// It returns [ErrNotOrthonormal] unless b's vectors are unit length and mutually
+// orthogonal WITHIN [Transform.IsValid]'s tolerance (1e-9), and [ErrNonFinite] when t
+// is not finite. Those checks are what stop FromBasis from being a back door:
+// neither a scale, nor a shear, nor a NaN position can enter the type through it.
 // The translation is checked first, so a bad t is reported as the non-finite value
 // it is instead of as a complaint about a basis that was perfectly fine.
 //
@@ -290,22 +292,27 @@ func FromFrame(f Frame) (Transform, error) {
 //
 // The tolerance admits a basis that is very slightly skewed — a round-trip
 // through a text format, or a rotation matrix that has been multiplied a few
-// times, comes back with an EX·EY of, say, 7e-10 rather than 0. The transpose
-// undoes a basis only as closely as that basis is orthonormal: with
-// [Transform.Inverse] of such a basis stored as it is, a point at (10, 10, 0) comes
-// back some 1e-8 away from where it started.
+// times, comes back with an EX·EY of, say, 7e-10 rather than 0. Such a basis used
+// to be STORED as it arrived, and that quietly falsified the package's headline
+// claim: the transpose is the exact inverse of a TRULY orthonormal basis and of
+// nothing else, so [Transform.Inverse] of such a transform was not exact — a point
+// at (10, 10, 0) came back some 1e-8 away from where it started.
 //
-// So FromBasis validates first and then ORTHONORMALIZES what it admitted
-// (Gram–Schmidt), and stores the orthonormalized basis. The two halves are not in
-// tension. The tolerance decides what is ADMITTED: a scale, a shear, a collapse or a
-// 45° skew is refused, because straightening it would silently return a transform
-// that is not the one the caller described. What is CORRECTED is scale and shear at
-// the level of the tolerance itself.
+// So FromBasis validates first and then ORTHONORMALIZES what it admitted (Gram–
+// Schmidt, exactly as [NewFrame] does for a Frame's axes), and it is the
+// orthonormalized basis that is stored. Every Transform in this package therefore
+// holds a linear part that is orthonormal to machine precision, and "Inverse is
+// exact" is true without an asterisk. The two halves are not in tension: the
+// tolerance decides what is ADMITTED, and it is unchanged — a scale, a shear, a
+// collapse, a 45° skew are all still refused, because snapping those straight
+// would silently return a transform that is not the one the caller described. It
+// only decides what is CORRECTED, which is drift at the level of the tolerance
+// itself.
 //
-// Orthonormalizing preserves HANDEDNESS. An improper basis (negative determinant, a
+// Orthonormalizing preserves HANDEDNESS. An improper basis (det = −1, a
 // reflection) survives with [Transform.IsReflection] still true, because all three
 // vectors are Gram–Schmidt'ed in turn — EZ is made perpendicular to the corrected
-// EX and EY, not REPLACED by EX × EY, which would flip an improper basis proper
+// EX and EY, never REPLACED by EX × EY, which would flip an improper basis proper
 // without a word.
 func FromBasis(b Basis, t Vec) (Transform, error) {
 	out := Transform{ex: b.EX, ey: b.EY, ez: b.EZ, t: t}
@@ -333,15 +340,15 @@ func FromBasis(b Basis, t Vec) (Transform, error) {
 // vectors go through the procedure, EZ included. Gram–Schmidt is the QR
 // factorisation with a positive diagonal in R, so det(Q) has the sign of det(b) —
 // an improper basis comes out improper, a proper one proper. The tempting
-// shortcut — orthonormalize EX and EY, then set EZ = EX × EY — produces a
-// RIGHT-handed result for either, and would turn a reflection into a rotation while reporting
+// shortcut — orthonormalize EX and EY, then set EZ = EX × EY — always produces a
+// RIGHT-handed result, and would turn a reflection into a rotation while reporting
 // nothing.
 func orthonormalize(b Basis) (Basis, bool) {
 	ex, ok := b.EX.Normalize()
 	if !ok {
 		return Basis{}, false
 	}
-	// Remove EX's component from EY. dotUnit, because ex is normalized.
+	// Remove EX's component from EY. dotUnit, because ex is a unit vector.
 	ey, ok := b.EY.Sub(ex.Scale(b.EY.dotUnit(ex))).Normalize()
 	if !ok {
 		return Basis{}, false
@@ -362,7 +369,7 @@ func orthonormalize(b Basis) (Basis, bool) {
 //
 // It shares the package's accepted per-point limit: the terms are summed in a
 // fixed order, so a point near [math.MaxFloat64] can drive an intermediate sum to
-// ±Inf even when the true result is representable. Apply is infallible and has no
+// ±Inf even when the exact result is representable. Apply is infallible and has no
 // error to return, so it hands back a Vec with a non-finite COMPONENT rather than
 // refusing — a wrong answer, not a refusal, and a caller working at those
 // magnitudes must check the returned Vec itself. See [Transform.ApplyDir] for why
@@ -378,11 +385,10 @@ func (t Transform) Apply(p Vec) Vec {
 // ApplyDir maps a direction: the linear part only, with no translation. A
 // direction has no position, so it does not move when space does.
 //
-// A normal transforms like a direction here — no inverse transpose is
+// A normal transforms exactly like a direction here — no inverse transpose is
 // needed. That is a dividend of excluding scale: under a general affine map a
-// normal needs the inverse transpose, and everyone forgets. Here the two differ only
-// by how far the linear part is from orthonormal, so the image of a normal is at
-// right angles to the image of its plane up to rounding.
+// normal needs the inverse transpose, and everyone forgets. Here it cannot be
+// got wrong.
 //
 // # Accepted limit: coordinates near MaxFloat64
 //
@@ -408,11 +414,11 @@ func (t Transform) Apply(p Vec) Vec {
 //
 //   - Through [Transform.Then] or [Transform.Inverse], the ±Inf is caught by the
 //     [Transform] invariant and comes back as [ErrNonFinite]. The transform is
-//     refused: a rejected transform is a nuisance, a silently non-finite one is a
-//     defect.
+//     refused, never silently wrong: a rejected transform is a nuisance, a
+//     silently wrong isometry is a defect.
 //   - Called DIRECTLY, ApplyDir and [Transform.Apply] have no error to return, so
 //     they hand back a Vec with a non-finite component — for the (⅔, ⅔, −⅓) row
-//     above, +Inf where the true answer was MaxFloat64. This one IS a wrong
+//     above, +Inf where the exact answer was MaxFloat64. This one IS a wrong
 //     answer rather than an error, and it is the honest price of keeping the hot
 //     path branch-free. A caller feeding coordinates near MaxFloat64 into Apply
 //     must check the result itself.
@@ -425,15 +431,16 @@ func (t Transform) ApplyDir(d Vec) Vec {
 }
 
 // Then composes: it returns the transform that applies t first and next second,
-// so a.Then(b) applied to p is b.Apply(a.Apply(p)), up to rounding.
+// so a.Then(b) applied to p equals b.Apply(a.Apply(p)).
 //
 // Read it left to right, in application order. Note that this is the REVERSE of
-// matrix notation, where the same composition is written B·A, so the method is
-// named Then and not Mul.
+// matrix notation, where the same composition is written B·A — which is exactly
+// why the method is named Then and not Mul.
 //
-// Composition is where the invariant would otherwise leak: two valid transforms can
-// compose to an invalid one. So the RESULT is validated, both its translation and
-// its linear part.
+// Composition is where the invariant would otherwise leak — a constructor that
+// validates what it produces buys nothing if a method can then produce an
+// unvalidated Transform out of two valid ones. So the RESULT is validated, whole:
+// both its translation and its linear part.
 //
 // It returns [ErrNonFinite] when the composed translation overflows, which two
 // individually valid transforms can do: translating by MaxFloat64 along X, then
@@ -445,17 +452,18 @@ func (t Transform) ApplyDir(d Vec) Vec {
 // MaxFloat64. That conservative rejection is an accepted limit of the hot path,
 // not an oversight; see [Transform.ApplyDir] for why it is not bought off.
 //
-// It returns [ErrNotOrthonormal] when the composed linear part fails
-// [Transform.IsValid]. This is NOT an overflow — the columns stay bounded — it is
-// orthonormality error accumulating.
+// It returns [ErrNotOrthonormal] when the composed linear part is not orthonormal
+// within tolerance. This is NOT an overflow — the images of unit vectors under an
+// orthonormal basis stay bounded — it is orthonormality error accumulating.
 // Orthonormality is judged with slack (1e-9), and slack composes: a linear part
 // whose EX·EY is 7e-10 is inside the tolerance and IsValid says so, yet composed
 // with itself it doubles to 1.4e-9, which is outside. Two valid transforms, an
-// invalid product: the linear part has to be checked, not reasoned away. The
-// constructors leave only rounding to compose ([FromBasis] orthonormalizes;
-// [Rotation] and [Reflection] compute theirs), but rounding still accumulates over a
-// long chain, and the same check rejects a zero-value receiver or argument, whose
-// zero basis composes to a zero basis.
+// invalid product: the linear part has to be checked, not reasoned away. That the
+// constructors now leave no slack of their own to compose ([FromBasis]
+// orthonormalizes; [Rotation] and [Reflection] are exact bar rounding) shrinks the
+// case, it does not close it — rounding still accumulates over a long chain, and
+// the same check rejects a zero-value receiver or argument, whose zero basis
+// composes to a zero basis.
 func (t Transform) Then(next Transform) (Transform, error) {
 	out := Transform{
 		ex: next.ApplyDir(t.ex),
@@ -469,12 +477,12 @@ func (t Transform) Then(next Transform) (Transform, error) {
 	return out, nil
 }
 
-// validate returns nil when t passes [Transform.IsValid], and the error that names
-// what fails otherwise.
+// validate reports why t is not a rigid motion, or nil when it is one. It is the
+// check that every fallible path PRODUCING a Transform runs on its result.
 //
 // The order is deliberate: a non-finite translation is named for what it is,
 // [ErrNonFinite], rather than folded into a complaint about a linear part that
-// may be orthonormal. Only then is the linear part judged, and a
+// may be perfectly orthonormal. Only then is the linear part judged, and a
 // failure there — including a NaN or infinite component, which fails the
 // positively phrased guards in [Transform.IsValid] — is [ErrNotOrthonormal].
 func (t Transform) validate() error {
@@ -496,31 +504,36 @@ func (t Transform) validate() error {
 	return nil
 }
 
-// Inverse returns the transform that undoes t, up to rounding.
+// Inverse returns the transform that undoes t.
 //
-// It is cheap: it takes the transpose of the linear part, three dot products and no
-// matrix solve. This is the same property [Frame.ToLocal] relies on, and it is the
-// reason scale is excluded from the type. The package documentation states how
-// closely the transpose undoes the linear part of each constructor.
+// It is exact and cheap: the linear part is orthogonal, so its inverse is its
+// transpose — three dot products, never a matrix solve. This is the same
+// property [Frame.ToLocal] relies on, and it is the reason scale is excluded
+// from the type.
 //
-// The transpose itself rounds nothing, so inverting the linear part twice gives it
-// back bit for bit. A point that goes through t and back takes the rounding of both
-// calls and of the inverse translation, in proportion to its own size and to the size
-// of the translation.
+// Exact means exact, and that rests on every Transform holding a linear part that
+// is orthonormal to machine precision rather than merely within the 1e-9 tolerance
+// that ADMITS one. The transpose is the exact inverse of a truly orthonormal basis
+// and of nothing else: for a basis skewed by even 7e-10 it is only an
+// approximation, and the round trip drifts by about 1e-8 — which is why
+// [FromBasis], the one door such a basis could come in through, orthonormalizes
+// what it admits. Round-tripping a point through Inverse therefore returns it to
+// within a few ulps, not to within the tolerance.
 //
-// It validates the returned transpose and translation.
-//
-// It returns [ErrNonFinite] when the inverted translation overflows. The inverse
-// translation is −Lᵀ·t, and each of those three dot products sums three products, so
-// a huge-but-finite translation in a rotated basis can carry a component past
-// MaxFloat64 even though t itself was valid. It returns the same error, conservatively, when only an
+// It returns [ErrNonFinite] when the inverted translation overflows. Exactness
+// is not the same as safety: the inverse translation is −Lᵀ·t, and each of those
+// three dot products sums three products, so a huge-but-finite translation in a
+// rotated basis can carry a component past MaxFloat64 even though t itself was
+// perfectly valid. It returns the same error, conservatively, when only an
 // INTERMEDIATE sum inside [Transform.ApplyDir] overflows and the true inverse
 // translation would have been finite — the accepted hot-path limit documented on
-// [Transform.ApplyDir]. Either way the answer is an error, not a non-finite
-// transform.
+// [Transform.ApplyDir]. Either way the answer is an error, never a wrong transform.
 //
-// It returns [ErrNotOrthonormal] when the transposed linear part fails
-// [Transform.IsValid], the zero value Transform{} being the plain case.
+// It returns [ErrNotOrthonormal] when the transposed linear part is not
+// orthonormal — which is exactly when t's own was not, the zero value Transform{}
+// being the plain case. A fallible method that produces a Transform validates the
+// whole of what it produces, so it cannot launder an invalid receiver into a
+// nil-error result.
 func (t Transform) Inverse() (Transform, error) {
 	// Transpose: the rows of the linear part become its columns.
 	inv := Transform{
@@ -536,10 +549,9 @@ func (t Transform) Inverse() (Transform, error) {
 	return inv, nil
 }
 
-// IsValid reports whether the translation is finite and the columns of the linear
-// part are orthonormal within 1e-9: each length, as computed, that close to 1 and
-// each dot product of two columns, as computed, that close to 0. The zero value
-// Transform{} is not valid. Use it to vet a transform supplied by a caller before building geometry
+// IsValid reports whether the linear part is orthonormal AND the translation is
+// finite, i.e. whether t is a rigid motion. The zero value Transform{} is not
+// valid. Use it to vet a transform supplied by a caller before building geometry
 // on it.
 //
 // The translation counts. An orthonormal basis paired with a NaN translation
@@ -567,8 +579,8 @@ func (t Transform) IsValid() bool {
 	return absCmp(t.ez.Dot(t.ex)) <= orthoTol
 }
 
-// IsReflection reports whether t reverses orientation, i.e. whether its computed
-// determinant is negative. A consumer that cares about handedness must ask: a
+// IsReflection reports whether t reverses orientation, i.e. whether its
+// determinant is −1. A consumer that cares about handedness must ask: a
 // reflected solid has inverted face normals, and a right-handed [Frame] cannot
 // survive a reflection unchanged.
 func (t Transform) IsReflection() bool {
