@@ -284,6 +284,7 @@ func TestNewFrameKeepsAnOrthonormalPair(t *testing.T) {
 		{"tilt back at the limit", Vec{1, 0, tiny}, Vec{-0x1p-49, 1, 0}, true},
 		{"tilt back past it", Vec{1, 0, tiny}, Vec{-0x1p-49 - 0x1p-101, 1, 0}, false},
 		{"tilt of a u beside a world axis", Vec{1, 0x1p-49, 0}, Vec{Y: 1}, true},
+		{"tilt of a u by the smallest float", Vec{1, math.SmallestNonzeroFloat64, 0}, Vec{Y: 1}, true},
 		{"tilt beside a world axis u", Vec{X: 1}, Vec{0x1p-49, 1, 0}, false},
 		{"tilt of a subnormal beside it", Vec{X: 1}, Vec{math.SmallestNonzeroFloat64, 1, 0}, false},
 	} {
@@ -386,6 +387,27 @@ func TestNewFrameLeanOnAWorldAxis(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// TestNewFrameLeanOfAFirstAxis checks the first axis that leans by the smallest
+// float on a second one along a world axis. One pass over it drops the lean, but
+// NewFrame itself returns this frame for another first axis, so it must keep it.
+func TestNewFrameLeanOfAFirstAxis(t *testing.T) {
+	lean, y := Vec{1, math.SmallestNonzeroFloat64, 0}, Vec{Y: 1}
+	once, err := referenceNewFrame(Vec{}, lean, y)
+	if err != nil || once.u != (Vec{X: 1}) || once.v != y {
+		t.Fatalf("one pass over %v gives %v %v, %v", lean, once.u, once.v, err)
+	}
+	for _, u := range []Vec{lean, {0.75, math.SmallestNonzeroFloat64, 0}} {
+		f, err := NewFrame(Vec{1, 2, 3}, u, y)
+		if err != nil || f.u != lean || f.v != y {
+			t.Fatalf("%v: %v %v, %v", u, f.u, f.v, err)
+		}
+		again, err := NewFrame(f.Origin(), f.U(), f.V())
+		if err != nil || !sameFrameBits(again, f) {
+			t.Fatalf("%v: %v %v became %v %v, %v", u, f.u, f.v, again.u, again.v, err)
 		}
 	}
 }

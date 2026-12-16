@@ -32,7 +32,8 @@ const (
 )
 
 // Frame is a right-handed orthonormal coordinate frame in world space: an
-// origin plus two in-plane unit axes U and V. The normal N is always U × V and
+// origin plus two in-plane unit axes U and V, up to rounding in the sense the
+// package documentation defines. The normal N is always U × V and
 // is derived, never stored, so the frame cannot disagree with its own normal.
 //
 // The fields are unexported: a Frame can only be created through [NewFrame],
@@ -56,7 +57,9 @@ type Frame struct {
 // 2⁻⁴⁸ of 1 and the computed dot product within 2⁻⁴⁹ of 0. An axis along a world
 // axis must be exactly that axis or its negative, and beside such a u the dot
 // product must be 0. Every frame NewFrame returns has such axes, so
-// NewFrame(f.Origin(), f.U(), f.V()) is f.
+// NewFrame(f.Origin(), f.U(), f.V()) is f. A u that leans on a world axis v is kept
+// with its lean, even one of the smallest float64: (1, 5e-324, 0) beside (0, 1, 0)
+// stays as it is. A caller that needs a world axis must compare the components.
 //
 // A U or V along a world axis comes out exact: its one nonzero component is 1 or −1.
 //
@@ -467,11 +470,9 @@ func (f Frame) ToWorldUV(u, v float64) Vec {
 
 // ToLocal maps a world point to local coordinates. The third component is the
 // projection on N, the normal as held: the signed distance off the plane, up to
-// rounding. ToLocal applies the transpose of ToWorld's linear map L, which undoes L
-// up to rounding, because the axes are orthonormal only to rounding: LᵀL·p misses p
-// by less than 9e-15 of p's length, and the determinant of L is within 8.3e-15 of 1.
-// The arithmetic of the two calls adds its own rounding. For a frame along the world
-// axes the transpose is the exact inverse of L.
+// rounding. ToLocal applies the transpose of ToWorld's linear map, which undoes that
+// map up to rounding; the package documentation states how closely. The subtraction
+// of the origin and the arithmetic of the two calls add their own rounding.
 //
 // It carries the same accepted per-point overflow limit as [Frame.ToWorld],
 // through the dot products. Each sums its terms in a fixed order, so a world point

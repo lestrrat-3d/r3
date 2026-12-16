@@ -24,36 +24,31 @@
 //
 // # Invariants
 //
-// A [Frame] is ALWAYS orthonormal and right-handed. The only way to obtain one
+// A [Frame] is ALWAYS orthonormal and right-handed, up to rounding in the sense
+// defined below. The only way to obtain one
 // is [NewFrame], which orthonormalizes its axes and rejects degenerate input;
 // the zero value Frame{} is invalid and is reported as such by [Frame.IsValid]
 // so callers that accept a frame from outside can reject it.
 // Axes that are already orthonormal to rounding are stored as given, so a frame
 // rebuilt from its own origin and axes is the same frame, bit for bit.
-// Because the axes are orthonormal to rounding, the inverse transform
-// [Frame.ToLocal] is three dot products (the transpose), never a matrix solve.
+// The inverse transform [Frame.ToLocal] is three dot products (the transpose), never
+// a matrix solve.
 //
-// A [Transform] is ALWAYS an isometry: distances and angles survive it, and
-// scale, shear and projection are unrepresentable rather than merely
-// discouraged. Nothing in the package can produce a non-isometry, because every
+// A [Transform] is ALWAYS a rigid motion up to rounding: scale, shear and
+// projection are refused rather than merely discouraged. Every
 // operation that yields a Transform — the constructors [Translation], [Rotation],
 // [RotationAround], [Reflection], [FromFrame], [FromBasis], and the derivations
 // [Transform.Then], [Transform.Inverse], [Screw.At] and [Transform.Interpolate]
 // (and [Transform.Screw], which refuses a reflection) — validates what it produces, not
 // merely what it consumes, and returns an error otherwise. [Identity] is the only
 // infallible one, because it takes no input and has nothing to get wrong. It is
-// why a normal transforms exactly like a direction ([Transform.ApplyDir]), with no
-// inverse transpose anywhere in the package.
+// why a normal transforms like a direction ([Transform.ApplyDir]), up to the same
+// rounding, with no inverse transpose anywhere in the package.
 //
-// For [FromFrame] and [Reflection] that is up to the rounding of the frame's axes,
-// which they take as held: they keep a distance to within 2e-14 of itself.
-//
-// [Transform.Inverse] is EXACT — the transpose, never a solve — and that is a
-// claim about the arithmetic, not just the algebra. The transpose inverts a TRULY
-// orthonormal basis and nothing else: for a basis skewed by even 7e-10 it is an
-// approximation whose round trip drifts by about 1e-8. So the linear part of every
-// Transform is orthonormal to machine precision, not merely within the 1e-9
-// tolerance that ADMITS one. [FromBasis], the one door a stored-and-reloaded basis
+// [Transform.Inverse] is the transpose, never a solve. The transpose inverts an
+// orthonormal basis, and it is as far from the inverse of any other basis as that
+// basis is from orthonormal: for one skewed by 7e-10 the round trip drifts by about
+// 1e-8. [FromBasis], the one door a stored-and-reloaded basis
 // comes in through, therefore orthonormalizes what it admits (Gram–Schmidt, as
 // [NewFrame] does for a Frame's axes) instead of storing it verbatim. Admission is
 // unchanged: a scale, a shear, a collapse are still rejected with
@@ -63,6 +58,32 @@
 // because all three vectors are orthonormalized in turn rather than the third being
 // re-derived as EX × EY, which would quietly flip a reflection into a rotation.
 //
+// # Up to rounding
+//
+// Axes and bases are float64 values, so "unit", "orthonormal", "isometry" and
+// "inverse" hold up to rounding wherever this package uses them:
+//
+//   - A [Frame] holds axes U and V whose computed squared lengths are within 2⁻⁴⁸ of
+//     1 and whose computed dot product is within 2⁻⁴⁹ of 0. [Frame.N] is their
+//     rounded cross product, with a length within 4.3e-15 of 1.
+//   - The linear map L with the columns U, V and N is the one [Frame.ToWorld],
+//     [Frame.ToLocal] and [FromFrame] apply. As an exact map of the held values it
+//     keeps a length to within 5e-15 of itself, its determinant is within 8.3e-15 of
+//     1, and Lᵀ undoes it to within 9e-15 of the vector's length. Where U and V are
+//     world axes or their negatives, all of this is exact.
+//   - The linear part of a [Reflection] is computed from N. It keeps a length to
+//     within 2e-14 of itself, and its transpose undoes it to within 4e-14.
+//   - [Rotation], [RotationAround] and [FromBasis] carry the rounding of the
+//     operations that compute their basis. The linear parts of [Identity] and
+//     [Translation] are exact.
+//   - [Transform.Then] multiplies two linear parts, so the error grows along a chain.
+//     A result with a column length or a dot product of two columns more than 1e-9
+//     off is refused.
+//   - Applying a map rounds once more for each product and sum, in proportion to the
+//     largest term, the origin or translation included. Far from the origin this can
+//     be more than all of the above. Two ways to compute one point, such as
+//     [Frame.ToWorld] and the [Transform] of the same frame, can round differently.
+//
 // Nothing non-finite may enter either type. A NaN or infinite angle, position,
 // origin or translation is rejected with [ErrNonFinite] — and so is a
 // translation that OVERFLOWS to infinity while every input was individually
@@ -70,8 +91,7 @@
 // a mirror plane far enough from the origin, [RotationAround] for a pivot far
 // enough out, and [Transform.Then] and [Transform.Inverse] for the composition
 // or the inverse of transforms that are each themselves valid. All of them are
-// fallible, so all of them can say so. A Transform that exists is a real rigid
-// motion, with no asterisk.
+// fallible, so all of them can say so. A Transform that exists is finite.
 //
 // Bigness alone is not a fault, and neither is smallness beside it; the package
 // goes out of its way to treat neither as one. A vector whose length overflows
@@ -119,10 +139,10 @@
 //
 // Be precise about what that costs, because it is NOT uniform:
 //
-//   - A Transform is never silently wrong. [Transform.Then] and
+//   - A Transform never holds the overflow. [Transform.Then] and
 //     [Transform.Inverse] are fallible: they catch the ±Inf and return
 //     [ErrNonFinite], conservatively refusing a composition whose true value was
-//     representable. The isometry invariant stands.
+//     representable.
 //   - The five mappings above are infallible — they have no error to return — so
 //     called directly with coordinates near MaxFloat64 they hand back a Vec with a
 //     non-finite component. That IS a wrong answer rather than an error, in
