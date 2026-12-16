@@ -8,7 +8,7 @@ This index covers the root package and omits tests, examples, and tooling.
 |---|---|---|
 | `package r3` | `doc.go` | Package r3 is a self-contained coordinate-math layer for Euclidean 3-space (ℝ³): a [Vec] vector type, an orthonormal right-handed [Frame] that carries the bidirectional transform between a plane's local (u, v, w) coordinates and world (x, y, z), and a [Transform] that is a rigid motion of the space itself. |
 | `ErrDegenerateFrame` | `frame.go` | ErrDegenerateFrame is returned by [NewFrame] when its axes are zero or collinear, so no orthonormal frame can be built from them. |
-| `Frame` | `frame.go` | Frame is a right-handed orthonormal coordinate frame in world space: an origin plus two in-plane unit axes U and V. The normal N is always U × V and is derived, never stored, so the frame cannot disagree with its own normal. |
+| `Frame` | `frame.go` | Frame is a right-handed orthonormal coordinate frame in world space: an origin plus two in-plane unit axes U and V, up to rounding in the sense the package documentation defines. |
 | `NewFrame` | `frame.go` | NewFrame returns an orthonormal right-handed frame at origin whose first axis is along u and whose second axis lies in the u–v plane. |
 | `Frame.Origin` | `frame.go` | Origin returns the world position of the frame's local (0, 0, 0). |
 | `Frame.U` | `frame.go` | U returns the frame's first in-plane unit axis. |
@@ -42,11 +42,11 @@ This index covers the root package and omits tests, examples, and tooling.
 | `Rotation` | `transform.go` | Rotation returns a right-handed rotation of angle about axis, through the origin. |
 | `RotationAround` | `transform.go` | RotationAround returns a right-handed rotation of angle about the axis through center along axis. |
 | `Reflection` | `transform.go` | Reflection returns the reflection across the plane of mirror — the plane through the frame's origin spanned by its U and V axes. |
-| `FromFrame` | `transform.go` | FromFrame returns the transform that maps frame-local coordinates to world coordinates: FromFrame(f).Apply(local) is f.ToWorld(local), and its inverse is f.ToLocal. |
+| `FromFrame` | `transform.go` | FromFrame returns the transform that maps frame-local coordinates to world coordinates. |
 | `FromBasis` | `transform.go` | FromBasis rebuilds a transform from a linear part and a translation — the inverse of reading [Transform.Basis] and [Transform.Translation] out. |
 | `Transform.Apply` | `transform.go` | Apply maps a point: the linear part, then the translation. |
 | `Transform.ApplyDir` | `transform.go` | ApplyDir maps a direction: the linear part only, with no translation. |
-| `Transform.Then` | `transform.go` | Then composes: it returns the transform that applies t first and next second, so a.Then(b) applied to p equals b.Apply(a.Apply(p)). |
+| `Transform.Then` | `transform.go` | Then composes: it returns the transform that applies t first and next second, so a.Then(b) applied to p is b.Apply(a.Apply(p)), up to rounding. |
 | `Transform.Inverse` | `transform.go` | Inverse returns the transform that undoes t. |
 | `Transform.IsValid` | `transform.go` | IsValid reports whether the linear part is orthonormal AND the translation is finite, i.e. |
 | `Transform.IsReflection` | `transform.go` | IsReflection reports whether t reverses orientation, i.e. |
