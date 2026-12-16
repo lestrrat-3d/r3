@@ -646,8 +646,8 @@ func TestNewFrameSecondPassSmallComponents(t *testing.T) {
 	}
 }
 
-// TestReflectionUsesTheHeldNormal pins the refusal of an offset just below
-// MaxFloat64 when the held normal is longer than 1 by rounding.
+// TestReflectionUsesTheHeldNormal pins the refusal of an offset at MaxFloat64 when
+// the held normal is longer than 1 by rounding. The exact normal gives that offset.
 func TestReflectionUsesTheHeldNormal(t *testing.T) {
 	origin := Vec{Z: math.MaxFloat64 / 2}
 	f, err := NewFrame(origin, Vec{1 + 4*unit, 0x1p-200, 0}, Vec{Y: 1})
@@ -661,8 +661,9 @@ func TestReflectionUsesTheHeldNormal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Reflection(f); err != nil {
-		t.Fatalf("exact normal: %v", err)
+	got, err := Reflection(f)
+	if err != nil || got.Translation() != (Vec{Z: math.MaxFloat64}) {
+		t.Fatalf("exact normal: %v, %v", got.Translation(), err)
 	}
 }
 

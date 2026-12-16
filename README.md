@@ -107,19 +107,20 @@ it *is* a shape, it does not.
   its own normal.
 - **`ToLocal` is the transpose, not a matrix solve.** It undoes the linear map of
   `ToWorld` to within 4e-15 of a vector's length. The calls round on top of that.
-- **A `Transform` is always an isometry.** Scale, shear and projection are
+- **A `Transform` is always an isometry, up to rounding.** Scale, shear and projection are
   **unrepresentable**, not merely discouraged: nothing in the package can build
   one. Every operation that yields a `Transform` but `Identity` is fallible — the
   constructors (`Translation`, `Rotation`, `RotationAround`, `Reflection`,
   `FromFrame`, `FromBasis`) *and* the derivations (`Then`, `Inverse`, `Screw.At`, `Interpolate`) — and each
   validates what it **produces**, not just what it consumes, rather than admit a
-  non-isometry. That is what buys the next two properties.
+  non-isometry. `FromFrame` and `Reflection` carry over the rounding of the axes the
+  frame holds. That is what buys the next two properties.
 - **Nothing non-finite gets in.** A NaN or infinite angle, position, origin or
   translation is rejected with `ErrNonFinite` — including a translation that
   *overflows* to infinity from inputs that were each individually finite: a
   `Reflection` across a plane far enough out, a `RotationAround` a pivot far
   enough out, or the `Then` of two transforms that are each perfectly valid. A
-  `Transform` that exists is a real rigid motion, no asterisk. Composition being
+  `Transform` that exists is finite, and a rigid motion up to rounding. Composition being
   fallible is the bill for that; an always-nil `err` is a small tax, a silently
   infinite placement is not.
 - **Bigness is not a fault — except in the per-point mappings.** Huge-but-finite
@@ -141,8 +142,8 @@ it *is* a shape, it does not.
     `Frame`'s world/local mapping exactly as much as in `Transform`'s. At
     `MaxFloat64` you must check the returned `Vec`. Everywhere a real model lives,
     this cannot arise.
-- **`Transform.Inverse` is exact** — the transpose of an orthogonal matrix, never
-  a solve. Admitting scale would cost this, and so would storing a basis that is
+- **`Transform.Inverse` is the transpose**, never a solve. It undoes the linear part
+  up to rounding. Admitting scale would cost this, and so would storing a basis that is
   only *nearly* orthonormal: the transpose inverts a **truly** orthonormal basis and
   nothing else, and one skewed by even `7e-10` round-trips with a drift of ~`1e-8`.
   So the linear part of every `Transform` is orthonormal to machine precision, not

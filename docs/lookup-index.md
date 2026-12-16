@@ -42,7 +42,7 @@ This index covers the root package and omits tests, examples, and tooling.
 | `Rotation` | `transform.go` | Rotation returns a right-handed rotation of angle about axis, through the origin. |
 | `RotationAround` | `transform.go` | RotationAround returns a right-handed rotation of angle about the axis through center along axis. |
 | `Reflection` | `transform.go` | Reflection returns the reflection across the plane of mirror — the plane through the frame's origin spanned by its U and V axes. |
-| `FromFrame` | `transform.go` | FromFrame returns the transform that maps frame-local coordinates to world coordinates: FromFrame(f).Apply(local) is f.ToWorld(local), and its inverse is f.ToLocal. |
+| `FromFrame` | `transform.go` | FromFrame returns the transform that maps frame-local coordinates to world coordinates: FromFrame(f).Apply(local) is f.ToWorld(local), and its inverse is f.ToLocal, up to rounding. |
 | `FromBasis` | `transform.go` | FromBasis rebuilds a transform from a linear part and a translation — the inverse of reading [Transform.Basis] and [Transform.Translation] out. |
 | `Transform.Apply` | `transform.go` | Apply maps a point: the linear part, then the translation. |
 | `Transform.ApplyDir` | `transform.go` | ApplyDir maps a direction: the linear part only, with no translation. |

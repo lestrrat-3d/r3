@@ -126,18 +126,22 @@ func ordinaryLenComponent(x float64) bool {
 // component does not, and no rigid motion can be built from it.
 func (v Vec) isFinite() bool { return isFinite(v.X) && isFinite(v.Y) && isFinite(v.Z) }
 
-// dotUnit returns v · u, where u MUST be a unit vector. That precondition is not
-// a formality: it is the whole reason the result cannot be got wrong by
-// overflowing on the way to it.
+// dotUnit returns v · u, where u MUST be a unit vector up to rounding. That
+// precondition is not a formality: it is the whole reason the result cannot be got
+// wrong by overflowing on the way to it.
 //
-// Because every component of a unit vector obeys |uᵢ| <= 1, every product vᵢ·uᵢ
-// obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64 — so the PRODUCTS can never overflow, only
+// Because every component of an exact unit vector obeys |uᵢ| <= 1, every product
+// vᵢ·uᵢ obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64 — so there the PRODUCTS cannot overflow, only
 // their sum can (it can reach 3·MaxFloat64). The ordinary [Vec.Dot] sums them in
 // a fixed order and so can hit ±Inf mid-way to a result that was perfectly
 // representable, which the cold paths ([NewFrame], [Reflection]) must not accept:
 // there, an overflow is indistinguishable from a vanishing perpendicular or a
 // vanishing plane offset, and the caller is told "degenerate" about geometry that
 // was nothing of the kind.
+//
+// The normal a [Frame] holds can have a component a little above 1. A product with a
+// component of v that is as close to MaxFloat64 then overflows, and the result is not
+// finite. [Reflection] refuses there, since its offset is twice as far out.
 //
 // So: sum directly, and only if that sum is not finite, redo it with each product
 // scaled by the exact power of two ¼, which bounds the sum by ¾·MaxFloat64, and
