@@ -39,31 +39,32 @@
 //
 // A [Transform] is ALWAYS an isometry up to rounding: distances and angles survive
 // it, and scale, shear and projection are unrepresentable rather than merely
-// discouraged. Nothing in the package can produce a non-isometry, because every
+// discouraged. Nothing in the package can produce one of those, because every
 // operation that yields a Transform — the constructors [Translation], [Rotation],
 // [RotationAround], [Reflection], [FromFrame], [FromBasis], and the derivations
 // [Transform.Then], [Transform.Inverse], [Screw.At] and [Transform.Interpolate]
 // (and [Transform.Screw], which refuses a reflection) — validates what it produces, not
 // merely what it consumes, and returns an error otherwise. [Identity] is the only
-// infallible one, because it takes no input and has nothing to get wrong. It is
-// why a normal transforms exactly like a direction ([Transform.ApplyDir]), with no
-// inverse transpose anywhere in the package. [FromFrame] and [Reflection] carry over the
-// rounding of the axes the frame holds, so their determinant is +1 and −1 up to that.
+// infallible one, because it takes no input and has nothing to get wrong. A normal
+// under a rigid motion transforms like a direction, so [Transform.ApplyDir] carries it
+// up to the same rounding, with no inverse transpose anywhere in the package.
+// [FromFrame] and [Reflection] carry over the rounding of the axes the frame holds, so
+// their determinant is positive and negative, and 1 and −1 up to that.
 //
 // [Transform.Inverse] is the transpose, never a solve, and it undoes the linear part
 // up to rounding. The transpose inverts a TRULY orthonormal basis and nothing else:
 // for a basis skewed by even 7e-10 it is an approximation whose round trip drifts by
-// about 1e-8. So the linear part of every Transform is orthonormal to machine
-// precision, not merely within the 1e-9 tolerance that ADMITS one. [FromBasis], the
+// about 1e-8. So the linear part that a constructor returns is orthonormal up to
+// rounding, not merely within the 1e-9 tolerance that ADMITS one. [FromBasis], the
 // one door a stored-and-reloaded basis comes in through, therefore orthonormalizes
 // what it admits (Gram–Schmidt, as [NewFrame] does for a Frame's axes) instead of
 // storing it verbatim. Admission is unchanged: a scale, a shear, a collapse are
 // still rejected with [ErrNotOrthonormal] rather than silently corrected into a
 // transform the caller never described. What is snapped straight is drift at the
-// level of the tolerance itself. Handedness survives — an improper basis (det = −1)
-// comes back improper, because all three vectors are orthonormalized in turn rather
-// than the third being re-derived as EX × EY, which would quietly flip a reflection
-// into a rotation.
+// level of the tolerance itself. Handedness survives — an improper basis (a negative
+// determinant) comes back improper, because all three vectors are orthonormalized in
+// turn rather than the third being re-derived as EX × EY, which would quietly flip a
+// reflection into a rotation.
 //
 // Nothing non-finite may enter either type. A NaN or infinite angle, position,
 // origin or translation is rejected with [ErrNonFinite] — and so is a
