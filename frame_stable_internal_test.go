@@ -453,8 +453,6 @@ func worldPairs(f func(u, v, w Vec)) {
 	}
 }
 
-func ratOf(x float64) *big.Rat { return new(big.Rat).SetFloat64(x) }
-
 // upright is v less its exact part along u.
 func upright(u, v Vec) [3]*big.Rat {
 	a, b := [3]float64{u.X, u.Y, u.Z}, [3]float64{v.X, v.Y, v.Z}
