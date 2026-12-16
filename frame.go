@@ -22,8 +22,8 @@ const (
 
 	// frameKeepTol and frameKeepDotTol are how far the computed squared lengths and
 	// the computed dot product of two axes may be from 1 and 0 for [NewFrame] to
-	// store the axes as given. They are the smallest limits proven to accept every
-	// frame NewFrame returns: the two constructors below give squared lengths whose
+	// store the axes as given. They are proven sufficient to accept every frame
+	// NewFrame returns: the two constructors below give squared lengths whose
 	// computed value is at most the first one off, and [Frame.settled] leaves a
 	// computed dot product within the second.
 	frameKeepTol    = 10 * 0x1p-53
@@ -58,8 +58,8 @@ type Frame struct {
 //
 // A U or V that comes out with one nonzero component has 1 or −1 there. An axis
 // stored as given keeps the smallest lean on a world axis, as (1, 5e-324, 0) does
-// beside (0, 1, 0). Normalizing u drops a component that is at most 2⁻¹⁰⁷⁴ of the
-// largest one, so (33, 32·5e-324, 0) comes out as (1, 0, 0).
+// beside (0, 1, 0). Normalizing u can drop a component that is at most 2⁻¹⁰⁷⁴ of
+// the largest one, as it does for (33, 32·5e-324, 0), which comes out as (1, 0, 0).
 //
 // It returns [ErrNonFinite] when origin has a NaN or infinite component: the
 // origin is stored as given, not normalized, so nothing downstream would ever
@@ -233,7 +233,7 @@ func worldAxis(w Vec) (Vec, bool) {
 
 // snapWorldAxis returns the world axis that w lies along, or w itself. A unit
 // vector computed along a world axis has 1 or 1−2⁻⁵³ there, because the reciprocal
-// of its length is rounded.
+// of its length is rounded. No component becomes 0 here.
 func snapWorldAxis(w Vec) Vec {
 	w, _ = worldAxis(w)
 	return w

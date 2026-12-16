@@ -106,7 +106,7 @@ it *is* a shape, it does not.
 - **`N()` is derived, never stored** (`U × V`), so a frame cannot disagree with
   its own normal.
 - **`ToLocal` is the transpose, not a matrix solve.** It undoes the linear map of
-  `ToWorld` to within 4e-15 of a vector's length.
+  `ToWorld` to within 4e-15 of a vector's length. The calls round on top of that.
 - **A `Transform` is always an isometry.** Scale, shear and projection are
   **unrepresentable**, not merely discouraged: nothing in the package can build
   one. Every operation that yields a `Transform` but `Identity` is fallible — the

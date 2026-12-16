@@ -471,6 +471,21 @@ func upright(u, v Vec) [3]*big.Rat {
 	return out
 }
 
+// TestNewFrameKeepsASecondAxisBesideALean pins a difference from one pass: the pass
+// moves the lean of u into v, and NewFrame stores the v it was given, whose component
+// there is 0.
+func TestNewFrameKeepsASecondAxisBesideALean(t *testing.T) {
+	u, v := Vec{1, 2 * unit, 0}, Vec{Y: 1}
+	once, err := referenceNewFrame(Vec{}, u, v)
+	if err != nil || once.u != u || once.v != (Vec{-2 * unit, 1, 0}) {
+		t.Fatalf("one pass gives %v %v, %v", once.u, once.v, err)
+	}
+	f, err := NewFrame(Vec{}, u, v)
+	if err != nil || f.u != u || f.v != v {
+		t.Fatalf("%v %v, %v", f.u, f.v, err)
+	}
+}
+
 // TestNewFrameKeepsAnOffAxisComponent checks that a component beside a world axis
 // stays, bit for bit, however small it is, for every axis, side and sign. The one
 // part that goes is that of v along a u on a world axis, and it goes exactly.
@@ -601,6 +616,53 @@ func TestNewFrameSecondPass(t *testing.T) {
 		if !(got.v.Dot(f.v) > 0.5) || !(got.u.Dot(f.u) > 0.5) {
 			t.Fatalf("case %d, %v %v: an axis changed its side", i, f.u, v)
 		}
+	}
+}
+
+// TestNewFrameSecondPassSmallComponents pins what a second pass does to components
+// near the smallest float. It can drop the one that v takes from the lean of u, and it
+// keeps those that are representable in the result.
+func TestNewFrameSecondPassSmallComponents(t *testing.T) {
+	const least = math.SmallestNonzeroFloat64
+	for _, tc := range []struct {
+		name         string
+		f            Frame
+		wantU, wantV Vec
+	}{
+		{"dropped", Frame{u: Vec{1 - unit, least, 0}, v: Vec{8 * unit, 1, 0}}, Vec{1, least, 0}, Vec{Y: 1}},
+		{"kept", Frame{u: Vec{1, 0, 0x1p-1000}, v: Vec{8 * unit, 1, 0}}, Vec{1, 0, 0x1p-1000}, Vec{0, 1, -0x1p-1050}},
+	} {
+		if !(math.Abs(tc.f.u.Dot(tc.f.v)) > 6*unit) {
+			t.Fatalf("%s: no second pass over %v %v", tc.name, tc.f.u, tc.f.v)
+		}
+		got, err := tc.f.settled()
+		if err != nil || got.u != tc.wantU || got.v != tc.wantV {
+			t.Fatalf("%s: %v %v, %v", tc.name, got.u, got.v, err)
+		}
+		again, err := NewFrame(got.Origin(), got.U(), got.V())
+		if err != nil || !sameFrameBits(again, got) {
+			t.Fatalf("%s: %v %v became %v %v, %v", tc.name, got.u, got.v, again.u, again.v, err)
+		}
+	}
+}
+
+// TestReflectionUsesTheHeldNormal pins the refusal of an offset just below
+// MaxFloat64 when the held normal is longer than 1 by rounding.
+func TestReflectionUsesTheHeldNormal(t *testing.T) {
+	origin := Vec{Z: math.MaxFloat64 / 2}
+	f, err := NewFrame(origin, Vec{1 + 4*unit, 0x1p-200, 0}, Vec{Y: 1})
+	if err != nil || f.N() != (Vec{Z: 1 + 4*unit}) {
+		t.Fatalf("N %v, %v", f.N(), err)
+	}
+	if _, err := Reflection(f); !errors.Is(err, ErrNonFinite) {
+		t.Fatalf("error %v", err)
+	}
+	f, err = NewFrame(origin, Vec{X: 1}, Vec{Y: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Reflection(f); err != nil {
+		t.Fatalf("exact normal: %v", err)
 	}
 }
 

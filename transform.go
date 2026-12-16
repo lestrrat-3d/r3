@@ -189,11 +189,14 @@ func RotationAround(center, axis Vec, angle units.Value) (Transform, error) {
 // COMPUTES is not finite even though every input was. The offset is 2(origin·n)n,
 // so a plane a finite but enormous distance along its own normal (past
 // MaxFloat64/2) doubles to +Inf. What is validated here is therefore the RESULT:
-// a Transform that exists is a real rigid motion, with no asterisk. The offset is
-// computed from the normal as held, which can be longer than 1 by rounding, so one
-// very close to MaxFloat64 can be refused.
+// a Transform that exists has a finite offset.
 //
-// That rejection is reserved for an offset that is genuinely unrepresentable, not
+// n is the normal the frame holds, [Frame.N], and it has unit length up to
+// rounding. The Transform is the reflection across the plane to that rounding. An
+// offset very close to MaxFloat64 can be refused because the held normal is a
+// little longer than 1, although the offset of the plane itself is representable.
+//
+// Beyond that, the rejection is reserved for an offset that is unrepresentable, not
 // for one that merely passes near the ceiling on its way to an ordinary value.
 // The dot product goes through [Vec.dotUnit], which scales the three PRODUCTS by
 // a power of two — never the origin — so both extremes come out right:
@@ -209,7 +212,8 @@ func RotationAround(center, axis Vec, angle units.Value) (Transform, error) {
 //     that no longer fixes the points lying on it.
 //
 // The doubling is applied after the normal is scaled, component by component, so
-// it overflows only when a component of the offset itself is past MaxFloat64.
+// it overflows only when a component of the offset computed from the held normal is
+// past MaxFloat64.
 func Reflection(mirror Frame) (Transform, error) {
 	// Checked ahead of IsValid — which would also reject it — so that a plane
 	// anchored nowhere is reported as the non-finite position it is, and not as a
