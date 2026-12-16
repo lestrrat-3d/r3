@@ -31,12 +31,11 @@
 // Because the axes are orthonormal, the inverse transform [Frame.ToLocal] is
 // three dot products (the transpose), never a matrix solve.
 //
-// That holds up to rounding. [NewFrame] stores axes as given when their computed
-// squared lengths are within 2⁻⁴⁸ of 1 and their computed dot product is within
-// 2⁻⁴⁹ of 0, so a frame rebuilt from its own origin and axes is the same frame, bit
-// for bit. The length of [Frame.N] is then within 4.3e-15 of 1, and the transpose
-// undoes the linear map of [Frame.ToWorld] to within 9e-15 of a vector's length. The
-// calls round on top of that.
+// That holds up to rounding. [NewFrame] stores axes that are orthonormal up to
+// rounding as given, so a frame rebuilt from its own origin and axes is the same
+// frame, bit for bit. The length of [Frame.N] is within 1.8e-15 of 1, and the
+// transpose undoes the linear map of [Frame.ToWorld] to within 4e-15 of a vector's
+// length. The calls round on top of that.
 //
 // A [Transform] is ALWAYS an isometry: distances and angles survive it, and
 // scale, shear and projection are unrepresentable rather than merely

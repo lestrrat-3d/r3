@@ -22,12 +22,12 @@ const (
 
 	// frameKeepTol and frameKeepDotTol are how far the computed squared lengths and
 	// the computed dot product of two axes may be from 1 and 0 for [NewFrame] to
-	// store the axes as given. With e = 2⁻⁵³ and to first order, the two
-	// constructors below return squared lengths whose computed value is within 20e
-	// of 1, and [Frame.settled] leaves a computed dot product within its limit. The
-	// limits are 32e and 16e, so they accept every frame NewFrame returns.
-	frameKeepTol    = 0x1p-48
-	frameKeepDotTol = 0x1p-49
+	// store the axes as given. They are the smallest limits proven to accept every
+	// frame NewFrame returns: the two constructors below give squared lengths whose
+	// computed value is at most the first one off, and [Frame.settled] leaves a
+	// computed dot product within the second.
+	frameKeepTol    = 10 * 0x1p-53
+	frameKeepDotTol = 6 * 0x1p-53
 )
 
 // Frame is a right-handed orthonormal coordinate frame in world space: an
@@ -51,9 +51,14 @@ type Frame struct {
 // one it had invented.
 //
 // Axes that are orthonormal to rounding already are stored as given: each computed
-// squared length within 2⁻⁴⁸ of 1, and the computed dot product within 2⁻⁴⁹ of 0.
-// The axes of every frame NewFrame returns are, so NewFrame(f.Origin(), f.U(), f.V())
-// is f, bit for bit.
+// squared length within 10·2⁻⁵³ of 1, and the computed dot product within 6·2⁻⁵³ of
+// 0. An axis with one nonzero component must have 1 or −1 there, and beside such a u
+// the dot product must be 0. The axes of every frame NewFrame returns are like that, so
+// NewFrame(f.Origin(), f.U(), f.V()) is f, bit for bit.
+//
+// A U or V that comes out with one nonzero component has 1 or −1 there. An axis
+// that leans on a world axis is not such an axis, however little it leans:
+// (1, 5e-324, 0) beside (0, 1, 0) is stored as given.
 //
 // It returns [ErrNonFinite] when origin has a NaN or infinite component: the
 // origin is stored as given, not normalized, so nothing downstream would ever
@@ -174,22 +179,63 @@ func NewFrame(origin, u, v Vec) (Frame, error) {
 // framePairKept reports whether [NewFrame] stores u and v as given. Each product
 // in [Vec.Dot] is rounded on its own, so the answer for a pair is the same on
 // every architecture.
+//
+// A v that leans on a u along a world axis is not kept, however little it leans: one
+// pass removes the lean exactly, and callers read exact world axes as such.
 func framePairKept(u, v Vec) bool {
-	return absCmp(u.Dot(u)-1) <= frameKeepTol &&
+	dotTol := frameKeepDotTol
+	if _, ok := worldAxis(u); ok {
+		dotTol = 0
+	}
+	return snapWorldAxis(u) == u && snapWorldAxis(v) == v &&
+		absCmp(u.Dot(u)-1) <= frameKeepTol &&
 		absCmp(v.Dot(v)-1) <= frameKeepTol &&
-		absCmp(u.Dot(v)) <= frameKeepDotTol
+		absCmp(u.Dot(v)) <= dotTol
 }
 
-// settled finishes f, the result of one pass over a pair of axes. That pass checks
-// the dot product of its axes at orthoTol only. Where the product is not within
-// frameKeepDotTol, settled runs a second pass over f's own axes. They are far from
-// collinear, so the second pass is not refused, and it leaves a computed dot product
-// within 9e of 0 (e as in [frameKeepTol]).
+// settled finishes f, the result of one pass over a pair of axes. It makes axes
+// along a world axis exact. The pass checks the dot product of its axes at orthoTol
+// only, so where the product is not within frameKeepDotTol, settled runs a second
+// pass over f's own axes. They are far from collinear, so the second pass is not
+// refused, and it leaves a computed dot product within frameKeepDotTol.
+//
+// V is a cross product with U, so beside a U along a world axis its component there
+// is 0 after either pass.
 func (f Frame) settled() (Frame, error) {
+	f.u, f.v = snapWorldAxis(f.u), snapWorldAxis(f.v)
 	if absCmp(f.u.Dot(f.v)) <= frameKeepDotTol {
 		return f, nil
 	}
-	return newFrameSafe(f.origin, f.u, f.v)
+	f, err := newFrameSafe(f.origin, f.u, f.v)
+	if err != nil {
+		return Frame{}, err
+	}
+	f.u, f.v = snapWorldAxis(f.u), snapWorldAxis(f.v)
+	return f, nil
+}
+
+// worldAxis returns w with its only nonzero component set to 1 or −1 by its sign,
+// and whether w has just one nonzero component.
+func worldAxis(w Vec) (Vec, bool) {
+	switch {
+	case w.X != 0 && w.Y == 0 && w.Z == 0:
+		w.X = math.Copysign(1, w.X)
+	case w.Y != 0 && w.Z == 0 && w.X == 0:
+		w.Y = math.Copysign(1, w.Y)
+	case w.Z != 0 && w.X == 0 && w.Y == 0:
+		w.Z = math.Copysign(1, w.Z)
+	default:
+		return w, false
+	}
+	return w, true
+}
+
+// snapWorldAxis returns the world axis that w lies along, or w itself. A unit
+// vector computed along a world axis has 1 or 1−2⁻⁵³ there, because the reciprocal
+// of its length is rounded.
+func snapWorldAxis(w Vec) Vec {
+	w, _ = worldAxis(w)
+	return w
 }
 
 func newFrameFast(origin, u, v Vec) (Frame, bool) {

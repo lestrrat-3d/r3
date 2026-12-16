@@ -99,13 +99,14 @@ it *is* a shape, it does not.
   invalid and says so via `IsValid()`, so a frame accepted from outside can be
   vetted before you build on it.
 - **A frame rebuilt from its own origin and axes is the same frame, bit for bit.**
-  `NewFrame` stores axes as given when their computed squared lengths are within
-  2⁻⁴⁸ of 1 and their computed dot product is within 2⁻⁴⁹ of 0. So a held frame is
-  orthonormal up to rounding: `N()` is within 4.3e-15 of unit length.
+  `NewFrame` stores axes that are orthonormal up to rounding as given; its doc
+  comment has the limits. `N()` is within 1.8e-15 of unit length.
+- **An axis with one nonzero component is exact:** `NewFrame` returns 1 or −1 there,
+  whatever length it was given.
 - **`N()` is derived, never stored** (`U × V`), so a frame cannot disagree with
   its own normal.
 - **`ToLocal` is the transpose, not a matrix solve.** It undoes the linear map of
-  `ToWorld` to within 9e-15 of a vector's length.
+  `ToWorld` to within 4e-15 of a vector's length.
 - **A `Transform` is always an isometry.** Scale, shear and projection are
   **unrepresentable**, not merely discouraged: nothing in the package can build
   one. Every operation that yields a `Transform` but `Identity` is fallible — the
