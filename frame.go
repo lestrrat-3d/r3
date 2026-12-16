@@ -30,9 +30,10 @@ const (
 	frameKeepDotTol = 6 * 0x1p-53
 )
 
-// Frame is a right-handed orthonormal coordinate frame in world space: an
-// origin plus two in-plane unit axes U and V. The normal N is always U × V and
-// is derived, never stored, so the frame cannot disagree with its own normal.
+// Frame is a right-handed coordinate frame in world space, orthonormal up to
+// rounding: an origin plus two in-plane unit axes U and V. The normal N is always
+// U × V and is derived, never stored, so the frame cannot disagree with its own
+// normal.
 //
 // The fields are unexported: a Frame can only be created through [NewFrame],
 // which enforces orthonormality. The zero value Frame{} is invalid (see

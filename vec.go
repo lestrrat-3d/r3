@@ -126,8 +126,10 @@ func ordinaryLenComponent(x float64) bool {
 // component does not, and no rigid motion can be built from it.
 func (v Vec) isFinite() bool { return isFinite(v.X) && isFinite(v.Y) && isFinite(v.Z) }
 
-// dotUnit returns v · u, where u MUST be a unit vector up to rounding. That
-// precondition is the reason the result is not lost to an overflow on the way to it.
+// dotUnit returns v · u, where u MUST be a unit vector up to rounding. It recovers a
+// result that is in range where a partial sum of finite products overflows on the way
+// to it. The products themselves are finite for a finite v and an exact unit u; for a
+// u that is a unit vector up to rounding, the end of this comment has the exception.
 //
 // Every component of an exact unit vector obeys |uᵢ| <= 1, so there every product
 // vᵢ·uᵢ obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64: no PRODUCT can overflow, only their

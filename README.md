@@ -93,7 +93,7 @@ it *is* a shape, it does not.
 
 ## Invariants
 
-- **A `Frame` is always orthonormal and right-handed.** The only constructor is
+- **A `Frame` is always orthonormal, up to rounding, and right-handed.** The only constructor is
   `NewFrame`, which orthonormalizes with Gram–Schmidt and returns
   `ErrDegenerateFrame` on zero or collinear axes. The zero value `Frame{}` is
   invalid and says so via `IsValid()`, so a frame accepted from outside can be

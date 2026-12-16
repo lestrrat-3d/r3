@@ -392,10 +392,11 @@ func (t Transform) Apply(p Vec) Vec {
 // ApplyDir maps a direction: the linear part only, with no translation. A
 // direction has no position, so it does not move when space does.
 //
-// A normal transforms like a direction here — no inverse transpose is
-// needed. That is a dividend of excluding scale: under a general affine map a
-// normal needs the inverse transpose, and everyone forgets. Here it cannot be
-// got wrong.
+// A normal transforms like a direction here, up to the rounding of the linear part —
+// no inverse transpose is needed. That is a dividend of excluding scale: under a
+// general affine map a normal needs the inverse transpose, and everyone forgets. The
+// linear part of a rigid motion is its own inverse transpose. The held one is so up
+// to rounding, and ApplyDir uses it as it is held.
 //
 // # Accepted limit: coordinates near MaxFloat64
 //
@@ -540,10 +541,10 @@ func (t Transform) validate() error {
 // error, never a wrong transform.
 //
 // It returns [ErrNotOrthonormal] when the transposed linear part is not
-// orthonormal — which is exactly when t's own was not, the zero value Transform{}
-// being the plain case. A fallible method that produces a Transform validates the
-// whole of what it produces, so it cannot launder an invalid receiver into a
-// nil-error result.
+// orthonormal within the tolerance. The zero value Transform{} is the plain case;
+// otherwise t's own was at that limit or past it. A fallible method that produces a
+// Transform validates the whole of what it produces, so it cannot launder an invalid
+// receiver into a nil-error result.
 func (t Transform) Inverse() (Transform, error) {
 	// Transpose: the rows of the linear part become its columns.
 	inv := Transform{
