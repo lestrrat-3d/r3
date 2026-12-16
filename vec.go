@@ -126,10 +126,12 @@ func ordinaryLenComponent(x float64) bool {
 // component does not, and no rigid motion can be built from it.
 func (v Vec) isFinite() bool { return isFinite(v.X) && isFinite(v.Y) && isFinite(v.Z) }
 
-// dotUnit returns v · u, where u MUST be a unit vector up to rounding. It recovers a
-// result that is in range where a partial sum of finite products overflows on the way
-// to it. The products themselves are finite for a finite v and an exact unit u; for a
-// u that is a unit vector up to rounding, the end of this comment has the exception.
+// dotUnit returns v · u, where u MUST be a unit vector up to rounding. Where a partial
+// sum of finite products overflows, it adds them again at a quarter of their size, so
+// that no partial sum does. That sum rounds as well, so its last step, back to full
+// size, can still overflow where the exact result is in range but close to MaxFloat64.
+// The products themselves are finite for a finite v and an exact unit u; for a u that
+// is a unit vector up to rounding, the end of this comment has the exception.
 //
 // Every component of an exact unit vector obeys |uᵢ| <= 1, so there every product
 // vᵢ·uᵢ obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64: no PRODUCT can overflow, only their
@@ -147,9 +149,9 @@ func (v Vec) isFinite() bool { return isFinite(v.X) && isFinite(v.Y) && isFinite
 // beside one near MaxFloat64, and it scales the PRODUCTS, never v itself — scaling v
 // by its own largest component would annihilate a small-but-decisive component (a
 // plane at (MaxFloat64, 0, 1e-20) has offset 1e-20, and the offset is what is being
-// asked for). With finite products only the scale-back can overflow, where the sum
-// is past MaxFloat64 — a result worth reporting as ±Inf, which the callers'
-// finiteness guards then reject.
+// asked for). With finite products only the scale-back can overflow, where the
+// rounded sum is past MaxFloat64. The result is then ±Inf, which the callers'
+// finiteness guards reject.
 //
 // The normal a [Frame] holds can have a component a little above 1. Its product with a
 // component of v that is as close to MaxFloat64 is ±Inf already, and the fallback
