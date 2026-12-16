@@ -559,12 +559,10 @@ func TestFromBasisOrthonormalizes(t *testing.T) {
 		t.Parallel()
 
 		// The defect this exists for. EX·EY is 7e-10 — inside the 1e-9 tolerance, so
-		// the basis is ADMITTED — and FromBasis used to store it exactly as it
-		// arrived. But the transpose is the exact inverse of a TRULY orthonormal basis
-		// and of nothing else, so Inverse of that transform was not exact: the round
-		// trip of (10, 10, 0) came back at (10.000000007, …), a drift of ~1e-8, while
-		// doc.go and the README both promised "exact — the transpose, never a solve".
-		// Now the basis is orthonormalized on the way in.
+		// the basis is ADMITTED. The transpose undoes a basis only as closely as that
+		// basis is orthonormal: stored as it arrived, this one brings (10, 10, 0) back
+		// at (10.000000007, …), a drift of ~1e-8. So FromBasis orthonormalizes it on the
+		// way in.
 		b := r3.Basis{EX: r3.NewVec(1, 0, 0), EY: r3.NewVec(7e-10, 1, 0), EZ: r3.NewVec(0, 0, 1)}
 		tr, err := r3.FromBasis(b, r3.Vec{})
 		require.NoError(t, err, "7e-10 is inside the orthonormality tolerance: admitted, not refused")
@@ -586,7 +584,7 @@ func TestFromBasisOrthonormalizes(t *testing.T) {
 		require.NoError(t, err)
 		p := r3.NewVec(10, 10, 0)
 		back := inv.Apply(tr.Apply(p))
-		require.True(t, back.Equal(p, 1e-14), "the inverse must be exact, not merely within tolerance")
+		require.True(t, back.Equal(p, 1e-14), "the round trip must hold to rounding, not merely within the admission tolerance")
 
 		// The corrected basis is still the basis the caller described, to within the
 		// skew that was corrected.
@@ -635,7 +633,7 @@ func TestFromBasisOrthonormalizes(t *testing.T) {
 		require.True(t, tr.Basis().EZ.Equal(r3.NewVec(0, 0, -1), 1e-15))
 
 		// A reflection that is ALSO skewed within tolerance: it is corrected AND stays
-		// improper, and its inverse (itself, being an involution) is exact.
+		// improper, and its inverse round-trips to rounding.
 		skewed := r3.Basis{EX: axisX, EY: r3.NewVec(7e-10, 1, 0), EZ: r3.NewVec(0, 0, -1)}
 		sk, err := r3.FromBasis(skewed, r3.Vec{})
 		require.NoError(t, err)

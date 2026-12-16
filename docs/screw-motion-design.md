@@ -6,6 +6,9 @@ the conventions that make every result deterministic (§3), the decomposition al
 the evaluation of a partial screw (§5), interpolation between two poses (§6), the accuracy the implementation
 must meet (§7), the files and tests (§8), the options rejected (§9) and what is out of scope (§10).
 
+Identities in this document hold for ideal rigid motions. A `Transform` holds float64 values, so the implementation
+meets them up to rounding and up to how far the held linear part is from orthonormal; §7 states the tolerances.
+
 Every rigid motion of ℝ³ with determinant +1 is a screw motion: a rotation by an angle `θ` about a line, followed
 by a translation `d` along that same line (Chasles). r3 exposes that fact as a value a caller can read, and as a
 path a caller can sample: the screw at fraction `s` rotates by `s·θ` and slides by `s·d` about the same line.
@@ -32,7 +35,7 @@ their doc comments name.
 
 ```go
 // ErrImproper is returned by Transform.Screw when the transform is a reflection
-// (determinant −1). A reflection is an isometry but not a motion: no screw —
+// (negative determinant). A reflection preserves distances but is not a motion: no screw —
 // no rotation about any line, with any slide along it — produces it.
 var ErrImproper = errors.New("r3: improper transform (a reflection has no screw motion)")
 
@@ -49,11 +52,11 @@ type Screw struct {
 func (t Transform) Screw() (Screw, error)
 
 // At returns the transform that rotates by s·Angle about the axis and slides
-// s·Slide along it. At(0) is Identity(); At(1) is the whole motion.
+// s·Slide along it. Ideally At(0) is Identity() and At(1) is the whole motion.
 func (s Screw) At(frac float64) (Transform, error)
 
 // Interpolate returns the pose a fraction s of the way from t to to along the
-// screw motion joining them. Interpolate(to, 0) is t; Interpolate(to, 1) is to.
+// screw motion joining them. Ideally Interpolate(to, 0) is t and Interpolate(to, 1) is to.
 func (t Transform) Interpolate(to Transform, s float64) (Transform, error)
 ```
 
@@ -80,7 +83,7 @@ Every output of `Transform.Screw` is a deterministic function of the input bits.
 |---|---|
 | `Angle` | In `[0, π]` radians. Never negative, never above `π`. A rotation by `−θ` about `n` is reported as `θ` about `−n`; a rotation by `θ ∈ (π, 2π)` about `n` is reported as `2π − θ` about `−n`. |
 | `Axis` sign, `Angle ∈ (0, π)` | Forced: the sign that makes the rotation right-handed by `Angle`. |
-| `Axis` sign, `Angle = π` exactly | Both signs describe the same rotation. The sign is taken from the antisymmetric part of the linear part when that part is nonzero (§4 step 4); when it is exactly zero, the sign makes the first nonzero component of `Axis`, in `X, Y, Z` order, positive. |
+| `Axis` sign, `Angle = π` | Both signs describe the same rotation. The sign is taken from the antisymmetric part of the linear part when that part has a component along the axis (§4 step 4); when it has none, the sign makes the first nonzero component of `Axis`, in `X, Y, Z` order, positive. |
 | `Axis`, `Angle = 0`, nonzero translation | The unit direction of the translation. `Slide` is then `|t| > 0`. |
 | `Axis`, identity | `(0, 0, 1)`. `Point` is `(0, 0, 0)`, `Angle` is `0`, `Slide` is `0`. |
 | `Point` | The point of the axis line closest to the origin, so `Point·Axis = 0` to rounding. `(0, 0, 0)` when `Angle = 0`, because every line parallel to the translation is then an axis and the one through the origin is chosen. |
@@ -92,7 +95,7 @@ Two consequences the reader should expect:
 - A full turn is not reported as `2π`. `Rotation(axisZ, Radians(2π))` stores `sin(2π) ≈ −2.4e-16` in its
   off-diagonal entries, so its linear part is a rotation by `2.4e-16` about `−Z` to the last bit, and that is what
   `Screw` returns. The angle is read from the matrix, which does not remember how many turns built it.
-- A rotation of exactly `π` built by `Rotation(n, Radians(π))` stores `sin(π_float64) ≈ +1.2e-16`, which is
+- A rotation of `π` built by `Rotation(n, Radians(π))` stores `sin(π_float64) ≈ +1.2e-16`, which is
   nonzero, so the axis sign comes from it (`+n`), not from the first-nonzero-component rule. That rule applies to a
   linear part that is symmetric to the bit, such as `FromBasis(Basis{EX: (−1,0,0), EY: (0,−1,0), EZ: (0,0,1)}, 0)`,
   which yields `Axis = (0, 0, 1)`.
@@ -104,7 +107,7 @@ Notation: the linear part `R` has columns `ex, ey, ez` (so `R_ij` is column `j`,
 
 ### Step 1 — admit the input
 
-Run `t.validate()` first, exactly as `Then` and `Inverse` do: a non-finite translation is `ErrNonFinite`, and a
+Run `t.validate()` first, as `Then` and `Inverse` do on their results: a non-finite translation is `ErrNonFinite`, and a
 linear part that fails `IsValid` — the zero value `Transform{}`, a NaN entry, a basis skewed past `1e-9` — is
 `ErrNotOrthonormal`. Then `IsReflection()` true is `ErrImproper`. The order puts the complaint on the field at
 fault: a NaN translation is reported as the non-finite value it is, not as a complaint about a linear part that may
@@ -138,7 +141,7 @@ The regime is chosen on `a` and `cosθ` as computed in step 2.
 | B, antisymmetric | `cosθ >= 0`, and not regime A | `a.direction()` |
 | C, symmetric | `cosθ < 0` | the longest column of `R + Rᵀ − (trace − 1)·I`, normalized, signed by `a` (step 4) |
 
-Regime A is exact, not thresholded. `a` is exactly zero iff the stored linear part is symmetric to the bit, and a
+Regime A tests for zero, not against a threshold. `a` is zero iff the stored linear part is symmetric to the bit, and a
 proper symmetric orthogonal matrix is the identity or a half-turn; `cosθ > 0` (in fact `≈ 1`) selects the
 identity. Any nonzero `a`, however small, names a rotation the input states, and r3 does not snap it to zero: the
 package's rule is that smallness is not degeneracy (`Rotation` accepts a `1e-20` axis for the same reason). The
@@ -178,8 +181,8 @@ A normalized column of `S` is `±n`. Let `cand` be it. `a·cand = 2·sinθ·(n·
 
 - `a·cand > 0` → `Axis = cand`.
 - `a·cand < 0` → `Axis = cand.Scale(−1)`.
-- `a·cand == 0` → `a` is exactly zero and `θ` is exactly `π` (step 2 gives `Atan2(0, cosθ < 0) = π`). Both signs
-  are the same rotation. Flip `cand` if needed so that its first nonzero component in `X, Y, Z` order is positive.
+- `a·cand == 0` → `a` carries no sign. For an `a` of zero step 2 gives `Atan2(0, cosθ < 0) = π`; for an `a` of
+  rounding or skew alone `θ` is within that of `π`. Both signs stand for the same rotation. Flip `cand` if needed so that its first nonzero component in `X, Y, Z` order is positive.
 
 The sign read from `a` is reliable while `2·sinθ` exceeds the `~ε` noise in `a`, i.e. for every `θ` below
 `π − 1e-15`; past that, an input is a half-turn to within its own rounding and either sign is a faithful
@@ -191,8 +194,8 @@ decomposition. The result is still deterministic: it is a function of the stored
 d = t.dotUnit(Axis)
 ```
 
-`dotUnit` because `Axis` is a unit vector: the products cannot overflow and the sum is retried scaled if it does,
-so `d` is `±Inf` exactly when the true value is past `MaxFloat64`. A non-finite `d` is `ErrNonFinite`: the screw
+`dotUnit` because `Axis` is a unit vector up to rounding: the sum is retried scaled when it overflows,
+so `d` is `±Inf` when the computed value is past `MaxFloat64`. A non-finite `d` is `ErrNonFinite`: the screw
 exists, but its slide is not a float64.
 
 ### Step 6 — the point
@@ -233,7 +236,7 @@ Apply `canonicalZero` to every component of `Axis` and `Point` and to `d` (§3),
 | `Slide` or `Point` not representable (step 5, step 6) | `ErrNonFinite` |
 
 Every other valid proper transform decomposes with a nil error, the within-tolerance skewed one included: its angle
-and axis are read as above, and its rebuild differs from it by at most its own skew (§7).
+and axis are read as above, and its rebuild differs from it by its own skew and rounding (§7).
 
 ## 5. `Screw.At`
 
@@ -265,13 +268,13 @@ Why the translation is written that way:
 - `t_s = (I − R_s)·c_perp + s·d·n`, and `(I − R_s)·v = (1 − cosφ)·v − sinφ·(n × v)` for `v ⊥ n`. Projecting `Point`
   to `c_perp` first makes the formula right for any point on the axis line a caller supplies, not only the closest
   one (`R_s` fixes the along-axis component, so it contributes nothing).
-- `1 − cosφ` is computed as `2·sin²(φ/2)`, never as `1 − cos(φ)`. For `φ = 1e-8`, `1 − cos(φ)` evaluates to `0`
+- `1 − cosφ` is computed as `2·sin²(φ/2)`, not as `1 − cos(φ)`. For `φ = 1e-8`, `1 − cos(φ)` evaluates to `0`
   where the true value is `5e-17`, and against a `|c_perp|` of `1e8` that is a `5e-9` translation error — above the
   §7 tolerance. `2·sin²(φ/2)` has relative error `~ε` for every `φ`.
 - For a far `Point` (`|c_perp| ≈ |t|/θ`), both terms are of order `s·|t|` with relative error `~ε`, so the
   translation is accurate to `~ε·|t|` without ever forming a large cancelling difference.
-- At `s = 0`: `sin = 0`, `cos = 1`, `h = 0`, so `rodrigues` returns each basis vector unchanged and `t_s` is exactly
-  zero. `At(0)` equals `Identity()` bit for bit. At `θ = 0` (a pure translation), `φ = 0` for every `s`, and
+- At `s = 0`: `sin = 0`, `cos = 1`, `h = 0`, so `rodrigues` returns each basis vector unchanged and `t_s` is zero.
+  Every component of `At(0)` equals that of `Identity()`; a zero can carry a minus sign. At `θ = 0` (a pure translation), `φ = 0` for every `s`, and
   `t_s = n·(s·Slide)`: no separate branch is needed.
 
 `s` is any finite float64. Values outside `[0, 1]` continue the same screw (`At(2)` is the motion applied twice,
@@ -282,14 +285,14 @@ everywhere.
 
 ```text
 inv, err  = t.Inverse()               // ErrNonFinite, ErrNotOrthonormal
-rel, err  = inv.Then(to)              // the motion X with t.Then(X) == to:  X·p = to(t⁻¹(p))
+rel, err  = inv.Then(to)              // ideally the motion X with t.Then(X) = to:  X·p = to(t⁻¹(p))
 sc, err   = rel.Screw()               // ErrImproper when exactly one of t, to is a reflection
 step, err = sc.At(s)
 return t.Then(step)
 ```
 
-`rel` is the relative motion in world coordinates: `t.Then(rel)` is `to`, so `t.Then(sc.At(1))` is `to` and
-`t.Then(sc.At(0))` is `t`. The alternative, the body-frame relative motion `to.Then(inv)` with the pose written
+`rel` is the relative motion in world coordinates. For ideal motions `t.Then(rel)` is `to`, so `t.Then(sc.At(1))` is
+`to` and `t.Then(sc.At(0))` is `t`; the implementation returns them within the tolerances of §7. The alternative, the body-frame relative motion `to.Then(inv)` with the pose written
 `sc'.At(s).Then(t)`, traces the same path: the two screws are conjugate by `t`, and `t·Y^s·t⁻¹ = (t·Y·t⁻¹)^s`.
 There is no left/right choice to expose, and a test pins the two to agree (§8).
 
@@ -297,8 +300,8 @@ Shortest path. `rel.Screw()` reports `Angle ∈ [0, π]`, so the interpolation r
 two arcs between the orientations. Every other screw joining `t` to `to` has the same axis line and slide with an
 angle of `Angle + 2πk`, `k ≠ 0`, and is longer; none is taken.
 
-Half-turn. When the orientations are exactly `π` apart, the two arcs are equally short and the sign of `Axis` picks
-one (§3). The choice is deterministic for a given pair of inputs, and the pose at `s = 1` is `to` whichever is
+Half-turn. When the orientations are `π` apart, the two arcs are equally short and the sign of `Axis` picks
+one (§3). The choice is deterministic for a given pair of inputs, and the ideal pose at `s = 1` is `to` whichever is
 taken; only the intermediate poses differ between the two arcs. A caller that needs a particular arc states an
 intermediate pose and interpolates in two legs.
 
@@ -315,7 +318,7 @@ rigid motions with coordinates in `[−10, 10)`, angles spanning `[1e-16, π −
 | Claim | Tolerance |
 |---|---|
 | `sc.At(1).Equal(t, tol)` for every proper `t` built from the public constructors and their `Then` compositions with coordinates in `[−10, 10)` | `1e-12` |
-| `sc.At(0).Equal(Identity(), 0)` | exact |
+| `sc.At(0).Equal(Identity(), 0)` | `0` |
 | `sc.At(0.5)` composed with itself equals `t` | `1e-12` |
 | `t.Interpolate(to, 0).Equal(t, tol)` and `t.Interpolate(to, 1).Equal(to, tol)` for random proper pairs as above | `1e-12` |
 | `Angle` of `Rotation(n, Radians(θ))` within `tol` of `θ`, for `θ ∈ (0, π]` | `1e-12` |
@@ -414,9 +417,9 @@ differs, corrects the block to the computed value, not the formula.
 | Option | Why not |
 |---|---|
 | `Acos((trace − 1)/2)` for the angle | Infinite derivative at `0` and `π`, so the angle loses half its digits at both ends; and a within-tolerance input gives an argument past `±1`, which is NaN. `Atan2` of the two computed parts has neither problem. |
-| Axis from `a/|a|` in every regime | Relative error `ε/sinθ`, unbounded near `π`: at `π − 1e-8` the rebuilt linear part is off by `4e-8`. The symmetric part is accurate exactly where `a` is not. |
+| Axis from `a/|a|` in every regime | Relative error `ε/sinθ`, unbounded near `π`: at `π − 1e-8` the rebuilt linear part is off by `4e-8`. The symmetric part is accurate where `a` is not. |
 | Axis from the symmetric part in every regime | Relative error `ε/(1 − cosθ)`, unbounded near `0`. |
-| Snap angles below a threshold to `0` | Invents a regime boundary the input does not have, contradicts the package rule that smallness is not degeneracy, and buys nothing: the far `Point` it would avoid rebuilds exactly (§7). |
+| Snap angles below a threshold to `0` | Invents a regime boundary the input does not have, contradicts the package rule that smallness is not degeneracy, and buys nothing: the far `Point` it would avoid rebuilds within the §7 tolerance. |
 | `Point` through `RotationAround(Point, Axis, Angle)` in `At` | Forms `c − R·c`, which for `|c| ≈ |t|/θ` cancels to absolute error `ε·|t|/θ`. The direct `(1 − cosφ)·c − sinφ·(n × c)` form has relative error `ε` per term. |
 | `1 − cos(φ)` in `At` | Evaluates to `0` for `φ` below `~1e-8`; the `2 sin²(φ/2)` form does not (§5). |
 | `Vec.Normalize` for the regime-B axis | Its `1e-12` floor refuses every rotation below `~5e-13` rad. |
@@ -426,7 +429,7 @@ differs, corrects the block to the computed value, not the formula.
 | `Screw` with unexported fields and accessors | The type carries no invariant `At` relies on: `At` takes the axis for its direction and projects the point onto the axis, so a caller-built `Screw` is as good as a read one. `Basis` sets the precedent for a plain value with exported fields. |
 | Restrict `At` to `s ∈ [0, 1]` | The formula is meaningful for every finite `s`, and neither consumer asked for the refusal. |
 | Reject the identity (`From == To`) in `Screw` | decad refuses `From == To` itself (`ErrDegenerate`, its §2); r3 reports the identity faithfully as a zero screw so a caller can interpolate a pose to itself. |
-| A `Transform.Log`/`Exp` pair (the Lie-algebra form `(ω, v)`) | The `(ω, v)` twist does not carry the axis point, which decad needs, without a further division by `|ω|²`; the screw form carries exactly the four quantities asked for. |
+| A `Transform.Log`/`Exp` pair (the Lie-algebra form `(ω, v)`) | The `(ω, v)` twist does not carry the axis point, which decad needs, without a further division by `|ω|²`; the screw form carries the four quantities asked for. |
 | Interpolate through dual quaternions (ScLERP) | Same path as the screw form, with a representation r3 does not have and would have to validate. |
 | A separate `Motion`/`Path` type holding `From` and the screw | decad's `Motion` interface owns that shape (its §2); r3 supplies the primitive. |
 

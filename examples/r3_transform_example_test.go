@@ -44,8 +44,8 @@ func Example_r3_transform() {
 	fmt.Printf("corner: (%.1f, %.1f, %.1f)\n", corner.X, corner.Y, corner.Z)
 	fmt.Printf("normal: (%.1f, %.1f, %.1f)\n", normal.X, normal.Y, normal.Z)
 
-	// The inverse is exact — the transpose of an orthogonal matrix, not a solve —
-	// but exact is not the same as always representable, so it too can fail.
+	// The inverse uses the transpose, not a solve. Its translation can overflow, so
+	// it too can fail.
 	undo, err := place.Inverse()
 	if err != nil {
 		fmt.Printf("failed to invert: %s\n", err)

@@ -126,13 +126,13 @@ func ordinaryLenComponent(x float64) bool {
 // component does not, and no rigid motion can be built from it.
 func (v Vec) isFinite() bool { return isFinite(v.X) && isFinite(v.Y) && isFinite(v.Z) }
 
-// dotUnit returns v · u, where u MUST be a unit vector. That precondition is not
-// a formality: it is the whole reason the result cannot be got wrong by
-// overflowing on the way to it.
+// dotUnit returns v · u, where u MUST be a unit vector up to rounding. That
+// precondition keeps the products in range.
 //
-// Because every component of a unit vector obeys |uᵢ| <= 1, every product vᵢ·uᵢ
-// obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64 — so the PRODUCTS can never overflow, only
-// their sum can (it can reach 3·MaxFloat64). The ordinary [Vec.Dot] sums them in
+// For a component |uᵢ| <= 1 the product obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64, so only
+// the sum can overflow (it can reach 3·MaxFloat64). Rounding can leave a component of
+// u a few last bits above 1, and its product with a vᵢ at MaxFloat64 can then
+// overflow; the result is not finite and the callers reject it. The ordinary [Vec.Dot] sums them in
 // a fixed order and so can hit ±Inf mid-way to a result that was perfectly
 // representable, which the cold paths ([NewFrame], [Reflection]) must not accept:
 // there, an overflow is indistinguishable from a vanishing perpendicular or a
@@ -141,13 +141,12 @@ func (v Vec) isFinite() bool { return isFinite(v.X) && isFinite(v.Y) && isFinite
 //
 // So: sum directly, and only if that sum is not finite, redo it with each product
 // scaled by the exact power of two ¼, which bounds the sum by ¾·MaxFloat64, and
-// scale the sum back by 4. Scaling by a power of two moves no mantissa bit, so the
-// detour is exact; and it scales the PRODUCTS, never v itself — scaling v by its
+// scale the sum back by 4. Scaling by a power of two moves no mantissa bit of
+// products this large; and it scales the PRODUCTS, not v itself — scaling v by its
 // own largest component would annihilate a small-but-decisive component (a plane
 // at (MaxFloat64, 0, 1e-20) has offset 1e-20, and the offset is what is being
-// asked for). Only the scale-back can overflow, and it does so exactly when the
-// true dot product is past MaxFloat64 — a result worth reporting as ±Inf, which
-// the callers' finiteness guards then reject.
+// asked for). The scale-back overflows when the computed sum is past MaxFloat64 — a
+// result worth reporting as ±Inf, which the callers' finiteness guards then reject.
 //
 // A NaN or infinite component of v propagates into the result, as it should.
 func (v Vec) dotUnit(u Vec) float64 {
@@ -168,7 +167,7 @@ func (v Vec) dotUnit(u Vec) float64 {
 // of the truth. A result inside that band is consistent with an exact zero.
 const crossNoise = 0x1p-52
 
-// diffProd returns a·b − c·d, or exactly 0 when the computed difference lies
+// diffProd returns a·b − c·d, or 0 when the computed difference lies
 // inside the rounding band of the two products (see crossNoise) and so cannot be
 // distinguished from zero.
 //
@@ -181,8 +180,8 @@ const crossNoise = 0x1p-52
 // is what collinear axes leave behind. A relative-to-|v| test would have thrown the
 // denormal away with the noise; an absolute floor would have done the same.
 //
-// The band collapses to zero when both products are zero or denormal, which is
-// exactly right: nothing rounded, so nothing is in doubt.
+// The band collapses to zero when both products are zero or denormal, so a
+// difference of such products is returned as it is.
 //
 // Overflow passes straight through. |a·b − c·d| can reach 2·MaxFloat64 and go to
 // ±Inf; the band is summed term by term (each at most crossNoise·MaxFloat64) so it
@@ -202,10 +201,10 @@ func diffProd(a, b, c, d float64) float64 {
 // that a component the arithmetic cannot tell from zero IS zero. The plain
 // [Vec.Cross] leaves a last-bit residue there instead, and a residue is a
 // direction — [NewFrame] uses this for its in-plane perpendicular so that
-// cancellation noise never masquerades as a component of one.
+// cancellation noise does not masquerade as a component of one.
 //
 // Both operands must be small enough that no product can overflow — [NewFrame]
-// feeds it unit vectors. The COLLINEARITY decision does not come through here at
+// feeds it normalized vectors. The COLLINEARITY decision does not come through here at
 // all: that is [Vec.crossExp], whose exponent-tracked arithmetic answers the
 // zero-or-not question without ever nearing the edges of float64's range.
 //
@@ -220,7 +219,7 @@ func (v Vec) crossFiltered(o Vec) Vec {
 }
 
 // expComp is one cross-product component held in (mantissa, exponent) form: the
-// value is m·2^e. m == 0 means the component is exactly zero (and e is then
+// value is m·2^e. m == 0 means the component is zero (and e is then
 // meaningless). Nothing in this form can overflow or underflow: m stays within
 // (0.25, 2) in magnitude and e is an ordinary int, so the full determinant
 // arithmetic of a cross product — whose true values span MaxFloat64² down past
@@ -255,20 +254,20 @@ func (c expComp) scaledTo(eMax int) float64 {
 // can bring them to a common scale without flushing the bottom end: the
 // representable range below 1.0 is only ~308 orders plus the denormals. Scaling
 // a vector by its own largest component — any variant of it — therefore
-// destroys exactly the small component that decides collinearity. Here nothing
+// destroys the small component that decides collinearity. Here nothing
 // is ever scaled by a data-dependent amount, so nothing decisive can be lost.
 //
 //	ma·2^ea = a (math.Frexp)     p = ma·md ∈ ±(0.25, 1) — no overflow possible
-//	                             ep = ea + ed — integer arithmetic, exact
+//	                             ep = ea + ed — integer arithmetic
 //
 // A zero operand is the special case: Frexp(0) is (0, 0), so a zero product
 // shows up as p == 0 with a meaningless exponent. A zero product contributes
-// exactly 0 at ANY exponent — nothing was rounded, nothing is in doubt — so it
-// is handled explicitly: both products zero is an exact zero, one product zero
+// 0 at ANY exponent — nothing was rounded, nothing is in doubt — so it
+// is handled explicitly: both products zero is zero, one product zero
 // hands back the other product alone, band-free.
 //
-// When both products are nonzero they are aligned to the larger exponent — an
-// exact power-of-two shift — and differenced there. A gap of more than ~53
+// When both products are nonzero they are aligned to the larger exponent — a
+// power-of-two shift — and differenced there. A gap of more than ~53
 // binades leaves the smaller term far inside the larger one's rounding band,
 // where its loss to the shift is invisible; a gap past ~1100 flushes it to zero
 // outright, which is the same statement. The difference is then subject to the
@@ -306,9 +305,9 @@ func diffProdExp(a, b, c, d float64) expComp {
 }
 
 // expCross is a cross product held componentwise in (mantissa, exponent) form —
-// see [expComp]. It is the package's collinearity kernel: exactly zero when and
-// only when the operands were collinear (or one was zero), with no overflow or
-// underflow anywhere between the operands and that verdict.
+// see [expComp]. It is the package's collinearity kernel: zero when an operand was
+// zero or the two were collinear as far as their products can tell (the band of
+// [diffProdExp]), with no overflow or underflow between the operands and that verdict.
 type expCross [3]expComp
 
 // crossExp returns v × o as an [expCross], each component through [diffProdExp].
@@ -322,8 +321,8 @@ func (v Vec) crossExp(o Vec) expCross {
 	}
 }
 
-// isZero reports whether every component is exactly zero — for a cross product,
-// whether the operands were collinear. The verdict was reached per-component at
+// isZero reports whether every component is zero — for a cross product, whether the
+// operands were judged collinear. The verdict was reached per-component at
 // the mantissa level, so no magnitude of operand can have faked it.
 func (c expCross) isZero() bool {
 	return c[0].m == 0 && c[1].m == 0 && c[2].m == 0
@@ -331,7 +330,7 @@ func (c expCross) isZero() bool {
 
 // direction materializes the unit vector along the cross product, or false when
 // the cross product is zero and has no direction. The components are brought to
-// the largest exponent among them (each an exact power-of-two shift, none able
+// the largest exponent among them (each a power-of-two shift, none able
 // to overflow) and normalized from there; a component more than ~1100 binades
 // below the top flushes to zero on the way, which cannot move a direction by
 // even one ulp — see [expComp.scaledTo].
@@ -353,20 +352,20 @@ func (c expCross) direction() (Vec, bool) {
 }
 
 // direction returns the unit vector along v and true, or false when v has no
-// direction at all: v is exactly zero, or some component is NaN or infinite. It
-// is [Vec.Normalize] without the zeroLen floor — the magnitude is stripped by an
-// exact power-of-two scaling first, so the direction of a vector is recovered
+// direction at all: v is zero, or some component is NaN or infinite. It
+// is [Vec.Normalize] without the zeroLen floor — the magnitude is stripped by a
+// power-of-two scaling first, so the direction of a vector is recovered
 // wherever in the float64 range that vector lives, from MaxFloat64 down to the
 // denormals.
 //
-// That is exactly what the floor is FOR, so this is not a drop-in replacement:
+// This is not a drop-in replacement:
 // Normalize's floor protects a CALLER who asks for the direction of what may be
 // noise. direction is for the one place inside the package that has already
 // established its vector is not noise — [NewFrame]'s in-plane perpendicular,
 // whose scale is set by axes the caller chose and can legitimately be 1e-20 (from
 // u = (1, 0, 0), v = (MaxFloat64, 1e-20, 0)) without being any less of a
-// direction. NewFrame checks the result is genuinely orthogonal to u, which is
-// what rules out the noise this helper would otherwise happily normalize.
+// direction. NewFrame checks that the result is orthogonal to u within orthoTol,
+// which is what rules out the noise this helper would otherwise happily normalize.
 //
 // The guard is phrased positively (0 < m <= MaxFloat64, an ACCEPT test) so that a
 // NaN component — which makes m NaN, and every comparison against NaN is false —
@@ -376,8 +375,8 @@ func (v Vec) direction() (Vec, bool) {
 	if !(m > 0 && m <= math.MaxFloat64) {
 		return Vec{}, false
 	}
-	// Scale the largest component into [0.5, 1) — exactly, by shifting exponents,
-	// so no mantissa bit moves. The scaled length then lies in [0.5, √3]: it can
+	// Scale the largest component into [0.5, 1) by shifting exponents, so no mantissa
+	// bit of it moves. The scaled length then lies in [0.5, √3]: it can
 	// neither overflow nor underflow, whatever v was.
 	_, e := math.Frexp(m)
 	s := Vec{
@@ -400,10 +399,10 @@ func (v Vec) Equal(o Vec, tol float64) bool {
 
 // Normalize returns the unit vector along v and true, or the zero vector and
 // false when v has no usable direction. The boolean is deliberate: unlike a
-// floor-against-zero helper, Normalize never fabricates a non-unit direction —
+// floor-against-zero helper, Normalize does not fabricate a non-unit direction —
 // callers must handle the false case.
 //
-// A direction is usable exactly when every component of v is finite and v is not
+// A direction is usable when every component of v is finite and v is not
 // (near-)zero. So:
 //
 //   - any component is NaN or infinite: false. Such a v is not a vector of ℝ³ at
@@ -438,8 +437,8 @@ func (v Vec) Normalize() (Vec, bool) {
 	if l <= math.MaxFloat64 {
 		return v.Scale(1 / l), true
 	}
-	// The length overflowed even though v did not. Strip the magnitude first — an
-	// exact power-of-two scaling that leaves a vector whose length cannot overflow
+	// The length overflowed even though v did not. Strip the magnitude first — a
+	// power-of-two scaling that leaves a vector whose length cannot overflow
 	// — and normalize that. The result is the direction of v, which is what was
 	// asked for; only its (unrepresentable) length is lost.
 	return v.direction()

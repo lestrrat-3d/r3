@@ -9,13 +9,13 @@ import (
 )
 
 // ErrImproper is returned by [Transform.Screw] when the transform is a reflection
-// (determinant −1). A reflection is an isometry but not a motion: no screw — no
-// rotation about any line, with any slide along it — produces it.
+// (negative determinant). A reflection preserves distances but is not a motion: no
+// screw — no rotation about any line, with any slide along it — produces it.
 var ErrImproper = errors.New("r3: improper transform (a reflection has no screw motion)")
 
 // Screw is a rigid motion written as a rotation by Angle about the line through
 // Point along Axis, followed by a translation of Slide along Axis. Every proper
-// [Transform] is one (Chasles).
+// rigid motion is one (Chasles).
 //
 // Like [Basis] it is a plain value with exported fields. The invariants it
 // carries — a unit Axis, a Point on the axis — are what [Transform.Screw]
@@ -43,18 +43,21 @@ func canonicalVec(v Vec) Vec {
 	return Vec{X: canonicalZero(v.X), Y: canonicalZero(v.Y), Z: canonicalZero(v.Z)}
 }
 
-// Screw returns t written as a screw motion: a rotation by Angle about the line
-// through Point along Axis, then a slide of Slide along Axis.
+// Screw returns t written as a screw motion, up to rounding: a rotation by Angle
+// about the line through Point along Axis, then a slide of Slide along Axis. The
+// result describes the ideal motion that t stands for. It carries rounding, and how
+// far the linear part of t is from orthonormal; section 7 of
+// docs/screw-motion-design.md states the tolerances.
 //
 // Every output is a deterministic function of the input bits:
 //
 //   - Angle is in [0, π], never negative. A rotation by −θ about n is reported as
 //     θ about −n. The angle is read from the matrix, so a full turn built by
 //     Rotation(axis, 2π) is reported as the near-zero rotation it is stored as.
-//   - For Angle in (0, π) the sign of Axis is forced by right-handedness. At
-//     exactly π both signs are the same rotation: the sign comes from the
-//     antisymmetric part of the linear part when that is nonzero, and otherwise
-//     the first nonzero component of Axis, in X, Y, Z order, is positive.
+//   - For Angle in (0, π) the sign of Axis is forced by right-handedness. At π both
+//     signs are the same rotation: the sign comes from the antisymmetric part of the
+//     linear part when that has a component along the axis, and otherwise the first
+//     nonzero component of Axis, in X, Y, Z order, is positive.
 //   - With Angle 0 and a nonzero translation, Axis is the unit direction of the
 //     translation and Slide is its length. The identity has Axis (0, 0, 1),
 //     Point (0, 0, 0), Angle 0 and Slide 0.
@@ -68,8 +71,8 @@ func canonicalVec(v Vec) Vec {
 // true geometry of that input.
 //
 // It returns [ErrNonFinite] when t's translation is not finite, and
-// [ErrNotOrthonormal] when its linear part is not a valid orthonormal basis (the
-// zero value Transform{} included). It returns [ErrImproper] when t is a
+// [ErrNotOrthonormal] when its linear part fails [Transform.IsValid] (the zero value
+// Transform{} included). It returns [ErrImproper] when t is a
 // reflection. It returns [ErrNonFinite] again when the slide or the axis point is
 // not representable as a float64.
 func (t Transform) Screw() (Screw, error) {
@@ -112,7 +115,7 @@ func (t Transform) screwValidated() (Screw, error) {
 		}
 		axis = d
 	default:
-		// Regime C: the symmetric part, accurate exactly where a is not.
+		// Regime C: the symmetric part, accurate where a is not.
 		axis = symmetricAxis(t, trace, a)
 	}
 
@@ -162,8 +165,9 @@ func symmetricAxis(t Transform, trace float64, a Vec) Vec {
 	case d < 0:
 		return cand.Scale(-1)
 	}
-	// a·cand == 0: a is exactly zero and θ is exactly π. Both signs are the same
-	// rotation; make the first nonzero component positive.
+	// a·cand == 0: a, which is 2·sinθ·n, says nothing about the sign, so θ is π up to
+	// rounding and the skew of t, and both signs stand for the same rotation. Make the
+	// first nonzero component positive.
 	for _, c := range [3]float64{cand.X, cand.Y, cand.Z} {
 		if c > 0 {
 			return cand
@@ -176,22 +180,24 @@ func symmetricAxis(t Transform, trace float64, a Vec) Vec {
 }
 
 // At returns the transform that rotates by frac·Angle about the axis and slides
-// frac·Slide along it. At(0) is [Identity]; At(1) is the whole motion. frac is
-// any finite float64: values outside [0, 1] continue the same screw, so At(2) is
-// the motion applied twice and At(−1) its inverse.
+// frac·Slide along it. In the ideal motion At(0) is [Identity], At(1) is the whole
+// motion, and values outside [0, 1] continue the same screw, so At(2) is the motion
+// applied twice and At(−1) its inverse. The transform returned is that motion up to
+// rounding: At(1) of t's [Transform.Screw] can differ from t within the tolerances of
+// section 7 of docs/screw-motion-design.md. frac is any finite float64.
 //
 // Only the direction of Axis is used, so a non-unit Axis names the same screw,
 // and any point on the axis line names the same screw as the closest one.
 //
 // The translation is computed as (1 − cosφ)·c − sinφ·(n × c) + frac·Slide·n, with
 // 1 − cosφ written 2·sin²(φ/2) and c the point's offset from the axis through the
-// origin, so a far-away Point never forms a large cancelling difference.
+// origin, so a far-away Point does not form a large cancelling difference.
 //
 // It returns [ErrDegenerateAxis] when Axis has no direction (the zero Screw
 // included), wraps [units.ErrIncompatible] when Angle does not measure an angle,
 // and returns [ErrNonFinite] for a NaN or infinite frac, Angle, Point or Slide.
 // The Transform it produces is validated, so [ErrNonFinite] or
-// [ErrNotOrthonormal] is also returned if the result is not a rigid motion.
+// [ErrNotOrthonormal] is also returned if the result fails [Transform.IsValid].
 func (s Screw) At(frac float64) (Transform, error) {
 	if !isFinite(frac) {
 		return Transform{}, ErrNonFinite
@@ -233,14 +239,16 @@ func (s Screw) At(frac float64) (Transform, error) {
 }
 
 // Interpolate returns the pose a fraction frac of the way from t to to along the
-// screw motion joining them. Interpolate(to, 0) is t and Interpolate(to, 1) is
-// to.
+// screw motion joining them. In the ideal motion Interpolate(to, 0) is t and
+// Interpolate(to, 1) is to. The poses returned agree with those up to rounding, and
+// up to how far the linear parts of t and to are from orthonormal; section 7 of
+// docs/screw-motion-design.md states the tolerances.
 //
 // The relative motion t⁻¹ then to is decomposed with [Transform.Screw] and
 // evaluated with [Screw.At], so the path is the shortest rotation (the angle is
-// in [0, π]) with a uniform slide. When the two orientations are exactly π apart
-// both arcs are equally short, and the sign of the screw axis picks one
-// deterministically; the pose at frac = 1 is to either way.
+// in [0, π]) with a uniform slide. When the two orientations are π apart both arcs
+// are equally short, and the sign of the screw axis picks one deterministically; the
+// ideal pose at frac = 1 is to either way.
 //
 // It returns the errors of [Transform.Inverse], [Transform.Then],
 // [Transform.Screw] and [Screw.At]. In particular it returns [ErrImproper] when

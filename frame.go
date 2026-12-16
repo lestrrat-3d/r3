@@ -33,8 +33,8 @@ const (
 
 // Frame is a right-handed orthonormal coordinate frame in world space: an
 // origin plus two in-plane unit axes U and V, up to rounding in the sense the
-// package documentation defines. The normal N is always U × V and
-// is derived, never stored, so the frame cannot disagree with its own normal.
+// package documentation defines. The normal N is the rounded U × V, derived and not
+// stored, so the frame cannot disagree with its own normal.
 //
 // The fields are unexported: a Frame can only be created through [NewFrame],
 // which enforces orthonormality. The zero value Frame{} is invalid (see
@@ -44,8 +44,8 @@ type Frame struct {
 	origin, u, v Vec
 }
 
-// NewFrame returns an orthonormal right-handed frame at origin whose first axis
-// is along u and whose second axis lies in the u–v plane. The axes come back
+// NewFrame returns a right-handed frame at origin, orthonormal up to rounding, whose
+// first axis is along u and whose second axis lies in the u–v plane. The axes come back
 // orthonormalized (u is kept; v is made perpendicular to u; both are normalized) —
 // Gram–Schmidt in effect, though not by the projection that name suggests; see
 // below. It returns [ErrDegenerateFrame] when u or v is zero, or when the two are
@@ -61,10 +61,10 @@ type Frame struct {
 // with its lean, even one of the smallest float64: (1, 5e-324, 0) beside (0, 1, 0)
 // stays as it is. A caller that needs a world axis must compare the components.
 //
-// A U or V along a world axis comes out exact: its one nonzero component is 1 or −1.
+// A U or V along a world axis comes out with 1 or −1 as its one nonzero component.
 //
 // It returns [ErrNonFinite] when origin has a NaN or infinite component: the
-// origin is stored as given, not normalized, so nothing downstream would ever
+// origin is stored as given, not normalized, so nothing downstream would
 // catch it — and a frame with a NaN origin poisons every point that passes
 // through [Frame.ToWorld] or [FromFrame]. That case is [ErrNonFinite] and not
 // [ErrDegenerateFrame] because the axes are fine; it is the position that is
@@ -80,12 +80,12 @@ type Frame struct {
 // RESIDUE of two nearly-equal products (within ~2 ULP of them) is treated as
 // zero: at that level the bits cannot say whether the caller meant a razor-thin
 // real plane or handed in collinear input rounded by its own arithmetic —
-// v = 1.1*u, stored, leaves exactly the same one-ulp residue as an axis
+// v = 1.1*u, stored, leaves the same one-ulp residue as an axis
 // deliberately one ulp off — and a frame built there would carry a normal whose
 // direction is that rounding noise. NewFrame prefers the conservative error to
 // the fabricated normal. When the evidence is UNCANCELLED, no angle is too
 // small: a plane whose perpendicular rides entirely on a clean 1e-20 component
-// (an angle of ~1e-328 rad against MaxFloat64-scale axes) builds exactly,
+// (an angle of ~1e-328 rad against MaxFloat64-scale axes) builds,
 // because its determinant is a real value, not the tail of a subtraction. For
 // axes of ordinary, comparable magnitude the two coincide: the practical floor
 // is ~2 ULP of angle (~5e-16 rad), and a real 1e-13 rad plane builds fine.
@@ -93,7 +93,7 @@ type Frame struct {
 // # Everything is judged on the axes AS GIVEN
 //
 // Collinearity is decided by the normal n = u × v, computed from the ORIGINAL u and
-// v — never from a normalized u. Normalizing first is not the same question: it
+// v — not from a normalized u. Normalizing first is not the same question: it
 // ROUNDS, and what it rounds away can be the entire evidence of degeneracy. For
 // u = (MaxFloat64/2, 1e-20, 0) the unit vector is (0.9999999999999999, 0, 0) — the
 // 1e-20 underflowed — so v = 2·u, which is LITERALLY collinear and spans no plane,
@@ -123,12 +123,12 @@ type Frame struct {
 // the perpendicular — to zero. Either way NewFrame reported "degenerate axes"
 // about axes that are finite and plainly not collinear.
 //
-// The double cross never forms that scalar. The huge components cancel INSIDE the
+// The double cross does not form that scalar. The huge components cancel INSIDE the
 // cross product, where they cancel against each other rather than against a sum
 // that has already overflowed: for the pair above, u × v is (5e−324, −5e−324, 0),
 // and crossing that with u recovers the Z direction the denormal was carrying,
 // undisturbed. Only the DIRECTION of perp is wanted — it is normalized immediately
-// — so its magnitude never has to be reconstructed, and any scaling applied along
+// — so its magnitude need not be reconstructed, and any scaling applied along
 // the way can simply be left in place.
 //
 // # The two things the deciding cross product needs
@@ -139,7 +139,7 @@ type Frame struct {
 //     No vector-level rescaling fixes that: components can span more than 600
 //     decimal orders (u = (Max/2, Max/2, 1e-20)), and the representable range
 //     below 1.0 is only ~308 orders plus the denormals, so scaling such a vector
-//     by ITS OWN largest component — any variant of it — flushes exactly the small
+//     by ITS OWN largest component — any variant of it — flushes the small
 //     component that decides collinearity, and the "collinear or not" verdict
 //     comes back wrong. So the deciding cross is not computed in float64's range
 //     at all: [Vec.crossExp] carries each component in (mantissa, exponent) form,
@@ -277,9 +277,9 @@ func newFrameSafe(origin, u, v Vec) (Frame, error) {
 	// touched them, so nothing has been rounded or flushed away. The exponent-
 	// tracked kernel makes the zero-or-not call per component at the mantissa
 	// level, where neither a MaxFloat64² product nor a 1e-20 straggler 600 decimal
-	// orders below it can be lost to float64's exponent range. Exactly zero is
-	// exactly the degeneracy: u is zero, or v is, or the two are collinear and span
-	// no plane. THIS is the degeneracy test; the orthonormality post-check below
+	// orders below it can be lost to float64's exponent range. A zero result is the
+	// degeneracy: u is zero, or v is, or the two are collinear as far as their
+	// products can tell. THIS is the degeneracy test; the orthonormality post-check below
 	// cannot be, because V is perpendicular to U by construction and would pass it
 	// whatever nonsense it was built from.
 	nDir, ok := u.crossExp(v).direction()
@@ -294,8 +294,8 @@ func newFrameSafe(origin, u, v Vec) (Frame, error) {
 	// perpendicular scaled by a POSITIVE factor, so it points to v's side of u. The
 	// operand order fixes the sign; u × n is this vector negated, and would invert
 	// the frame's handedness. Only DIRECTIONS matter from here on, so the cross is
-	// taken between the two unit vectors: every product is then at most 1 in
-	// magnitude and the plain filtered cross cannot overflow.
+	// taken between the two directions: their components are at most 1 up to
+	// rounding, so the plain filtered cross cannot overflow.
 	//
 	// Reducing u to its direction is safe HERE in a way it was NOT safe one step
 	// up: the degeneracy decision no longer depends on it, and a component of u
@@ -383,12 +383,13 @@ func (f Frame) U() Vec { return f.u }
 func (f Frame) V() Vec { return f.v }
 
 // N returns the frame's normal, the cross product of U and V as held and rounded.
-// It is derived on every call, never stored. Its length is within 4.3e-15 of 1, and
-// it is exactly a world axis or its negative when U and V both are.
+// It is derived on every call, not stored. It is a world axis or its negative when U
+// and V both are. The package documentation states how close its length is to 1.
 func (f Frame) N() Vec { return f.u.Cross(f.v) }
 
-// IsValid reports whether the frame's origin is finite and its axes are unit
-// length and mutually orthogonal. The zero value Frame{} is not valid. Use it to
+// IsValid reports whether the frame's origin is finite and its axes are orthonormal
+// within 1e-9: each length, as computed, that close to 1 and their dot product, as
+// computed, that close to 0. The zero value Frame{} is not valid. Use it to
 // vet a frame supplied by a caller before building geometry on it.
 //
 // A NaN or infinite component — in an axis OR in the origin — makes f invalid.
@@ -427,7 +428,7 @@ func (f Frame) Equal(o Frame, tol float64) bool {
 //
 // It shares the package's accepted per-point limit: the terms are summed in a
 // fixed order, so a coordinate near [math.MaxFloat64] can drive an intermediate
-// sum to ±Inf even when the exact result is representable. ToWorld is infallible
+// sum to ±Inf even when the true result is representable. ToWorld is infallible
 // and so returns that non-finite Vec rather than an error — a wrong answer, not a
 // refusal. It is the same trade [Transform.ApplyDir] documents, for the same
 // reason (this runs once per point), and it cannot arise at any magnitude a real
@@ -454,7 +455,7 @@ func (f Frame) ToWorld(local Vec) Vec {
 //
 // It carries the same accepted per-point overflow limit as [Frame.ToWorld]: the
 // terms are summed in a fixed order, so coordinates near [math.MaxFloat64] can
-// drive an intermediate sum to ±Inf even when the exact result is representable.
+// drive an intermediate sum to ±Inf even when the true result is representable.
 // ToWorldUV is infallible and so returns a Vec with a non-finite component rather
 // than an error — a wrong answer, not a refusal, which the caller must check for
 // itself at those magnitudes.
@@ -477,7 +478,7 @@ func (f Frame) ToWorldUV(u, v float64) Vec {
 // It carries the same accepted per-point overflow limit as [Frame.ToWorld],
 // through the dot products. Each sums its terms in a fixed order, so a world point
 // near [math.MaxFloat64] can drive an intermediate sum — or the world−origin
-// subtraction ahead of it — to ±Inf where the exact local coordinate was
+// subtraction ahead of it — to ±Inf where the true local coordinate was
 // representable. ToLocal is infallible and so returns a Vec with a non-finite
 // component rather than an error: a wrong answer, not a refusal, and one the caller
 // must check for at those magnitudes.
