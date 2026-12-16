@@ -13,7 +13,7 @@ This index covers the root package and omits tests, examples, and tooling.
 | `Frame.Origin` | `frame.go` | Origin returns the world position of the frame's local (0, 0, 0). |
 | `Frame.U` | `frame.go` | U returns the frame's first in-plane unit axis. |
 | `Frame.V` | `frame.go` | V returns the frame's second in-plane unit axis. |
-| `Frame.N` | `frame.go` | N returns the frame's unit normal, U × V. It is derived on every call, never stored. |
+| `Frame.N` | `frame.go` | N returns the frame's normal, the cross product of U and V as held and rounded. |
 | `Frame.IsValid` | `frame.go` | IsValid reports whether the frame's origin is finite and its axes are unit length and mutually orthogonal. |
 | `Frame.Equal` | `frame.go` | Equal reports whether f and o agree within tol, comparing the origin and both in-plane axes. |
 | `Frame.ToWorld` | `frame.go` | ToWorld maps a local coordinate (u along U, v along V, w along N) to world space. |

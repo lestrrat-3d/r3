@@ -15,7 +15,7 @@ if err != nil {
 }
 
 w := f.ToWorldUV(3, 4)  // a 2D point on the plane -> world
-l := f.ToLocal(w)       // and back; exact, because the frame is orthonormal
+l := f.ToLocal(w)       // and back, up to rounding
 ```
 
 A `Transform` moves things: place a body, pattern it, mirror it.
@@ -99,11 +99,12 @@ it *is* a shape, it does not.
   invalid and says so via `IsValid()`, so a frame accepted from outside can be
   vetted before you build on it.
 - **A frame rebuilt from its own origin and axes is the same frame, bit for bit.**
-  `NewFrame` stores axes that are already orthonormal to rounding as given.
+  `NewFrame` stores axes that are already orthonormal to rounding as given. An axis
+  along a world axis comes out exact, with the component 1 or −1.
 - **`N()` is derived, never stored** (`U × V`), so a frame cannot disagree with
   its own normal.
-- **`ToLocal` is the transpose, not a matrix solve** — exact, because the axes
-  are orthonormal.
+- **`ToLocal` is the transpose, not a matrix solve.** The axes are orthonormal to
+  rounding, so it undoes `ToWorld` up to rounding, and exactly along world axes.
 - **A `Transform` is always an isometry.** Scale, shear and projection are
   **unrepresentable**, not merely discouraged: nothing in the package can build
   one. Every operation that yields a `Transform` but `Identity` is fallible — the

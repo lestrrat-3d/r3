@@ -22,10 +22,10 @@ const (
 
 	// frameKeepTol is how far the squared lengths and the dot product of two axes
 	// may be from 1 and 0 for [NewFrame] to store the axes as given. With
-	// e = 2⁻⁵³, the two constructors below return squared lengths whose computed
-	// value is within 20e of 1 (12e where [Vec.Len] takes no Hypot), and
-	// [Frame.settled] leaves a dot product within the limit itself. The limit is
-	// 32e, so it accepts every frame NewFrame returns.
+	// e = 2⁻⁵³ and to first order, the two constructors below return squared
+	// lengths whose computed value is within 20e of 1 (12e where [Vec.Len] takes no
+	// Hypot), and [Frame.settled] leaves a dot product within the limit itself. The
+	// limit is 32e, so it accepts every frame NewFrame returns.
 	frameKeepTol = 0x1p-48
 )
 
@@ -51,8 +51,11 @@ type Frame struct {
 //
 // For axes that are already orthonormal to rounding, the frame's U and V are u and
 // v themselves, bit for bit. That means each squared length is within 2⁻⁴⁸ of 1 and
-// the dot product within 2⁻⁴⁸ of 0. Every frame NewFrame returns has such axes, so
+// the dot product within 2⁻⁴⁸ of 0, and an axis along a world axis is exactly that
+// axis or its negative. Every frame NewFrame returns has such axes, so
 // NewFrame(f.Origin(), f.U(), f.V()) is f.
+//
+// A U or V along a world axis comes out exact: its one nonzero component is 1 or −1.
 //
 // It returns [ErrNonFinite] when origin has a NaN or infinite component: the
 // origin is stored as given, not normalized, so nothing downstream would ever
@@ -170,24 +173,47 @@ func NewFrame(origin, u, v Vec) (Frame, error) {
 	return f.settled()
 }
 
-// settled returns f, the result of one pass over a pair of axes, or a second pass
-// over f's own axes when their dot product is not within frameKeepTol. The first
-// pass checks it only at orthoTol. Its rounding keeps it within 9e of 0 (e as in
-// [frameKeepTol]) unless a component of U is so small that its products underflow.
-// Unit axes that are orthogonal within orthoTol are far from collinear, so the
-// second pass is never refused and its dot product is within 9e.
+// settled finishes f, the result of one pass over a pair of axes. It makes axes
+// along a world axis exact, and it runs a second pass over f's own axes when their
+// dot product is not within frameKeepTol. The first pass checks that only at
+// orthoTol. Unit axes that are orthogonal within orthoTol are far from collinear,
+// so the second pass is never refused and its dot product is within 9e of 0 (e as
+// in [frameKeepTol]).
 func (f Frame) settled() (Frame, error) {
+	f.u, f.v = snapWorldAxis(f.u), snapWorldAxis(f.v)
 	if absCmp(f.u.Dot(f.v)) <= frameKeepTol {
 		return f, nil
 	}
-	return newFrameSafe(f.origin, f.u, f.v)
+	f, err := newFrameSafe(f.origin, f.u, f.v)
+	if err != nil {
+		return Frame{}, err
+	}
+	f.u, f.v = snapWorldAxis(f.u), snapWorldAxis(f.v)
+	return f, nil
+}
+
+// snapWorldAxis returns w with its only nonzero component set to 1 or −1 by its
+// sign, or w itself when it has another number of nonzero components. A unit vector
+// computed along a world axis has 1 or 1−2⁻⁵³ there, because the reciprocal of its
+// length is rounded.
+func snapWorldAxis(w Vec) Vec {
+	switch {
+	case w.X != 0 && w.Y == 0 && w.Z == 0:
+		w.X = math.Copysign(1, w.X)
+	case w.Y != 0 && w.Z == 0 && w.X == 0:
+		w.Y = math.Copysign(1, w.Y)
+	case w.Z != 0 && w.X == 0 && w.Y == 0:
+		w.Z = math.Copysign(1, w.Z)
+	}
+	return w
 }
 
 // framePairKept reports whether [NewFrame] stores u and v as given. Each product
 // in [Vec.Dot] is rounded on its own, so the answer for a pair is the same on
 // every architecture.
 func framePairKept(u, v Vec) bool {
-	return absCmp(u.Dot(u)-1) <= frameKeepTol &&
+	return snapWorldAxis(u) == u && snapWorldAxis(v) == v &&
+		absCmp(u.Dot(u)-1) <= frameKeepTol &&
 		absCmp(v.Dot(v)-1) <= frameKeepTol &&
 		absCmp(u.Dot(v)) <= frameKeepTol
 }
@@ -332,8 +358,9 @@ func (f Frame) U() Vec { return f.u }
 // V returns the frame's second in-plane unit axis.
 func (f Frame) V() Vec { return f.v }
 
-// N returns the frame's unit normal, U × V. It is derived on every call, never
-// stored.
+// N returns the frame's normal, the cross product of U and V as held and rounded.
+// It is derived on every call, never stored. Its length is within 4.3e-15 of 1, and
+// it is exactly a world axis or its negative when U and V both are.
 func (f Frame) N() Vec { return f.u.Cross(f.v) }
 
 // IsValid reports whether the frame's origin is finite and its axes are unit
@@ -418,16 +445,19 @@ func (f Frame) ToWorldUV(u, v float64) Vec {
 }
 
 // ToLocal maps a world point to local coordinates. The third component is the
-// signed distance off the plane (along N). It is the exact inverse of ToWorld
-// (the transpose), valid because the frame is orthonormal.
+// signed distance off the plane (along N). It applies the transpose of ToWorld's
+// linear map L, which undoes it up to rounding: the axes are orthonormal only to
+// rounding, and the entries of LᵀL − I sum to less than 2.4e-14 in magnitude, with
+// the determinant of L within 7.9e-15 of 1. For a frame along the world axes the
+// transpose is the exact inverse.
 //
-// "Exact" is about the algebra, not the arithmetic: it carries the same accepted
-// per-point overflow limit as [Frame.ToWorld], through the dot products. Each
-// sums its terms in a fixed order, so a world point near [math.MaxFloat64] can
-// drive an intermediate sum — or the world−origin subtraction ahead of it — to
-// ±Inf where the exact local coordinate was representable. ToLocal is infallible
-// and so returns a Vec with a non-finite component rather than an error: a wrong
-// answer, not a refusal, and one the caller must check for at those magnitudes.
+// It carries the same accepted per-point overflow limit as [Frame.ToWorld],
+// through the dot products. Each sums its terms in a fixed order, so a world point
+// near [math.MaxFloat64] can drive an intermediate sum — or the world−origin
+// subtraction ahead of it — to ±Inf where the exact local coordinate was
+// representable. ToLocal is infallible and so returns a Vec with a non-finite
+// component rather than an error: a wrong answer, not a refusal, and one the caller
+// must check for at those magnitudes.
 func (f Frame) ToLocal(world Vec) Vec {
 	dx := world.X - f.origin.X
 	dy := world.Y - f.origin.Y

@@ -30,8 +30,8 @@
 // so callers that accept a frame from outside can reject it.
 // Axes that are already orthonormal to rounding are stored as given, so a frame
 // rebuilt from its own origin and axes is the same frame, bit for bit.
-// Because the axes are orthonormal, the inverse transform [Frame.ToLocal] is
-// three dot products (the transpose), never a matrix solve.
+// Because the axes are orthonormal to rounding, the inverse transform
+// [Frame.ToLocal] is three dot products (the transpose), never a matrix solve.
 //
 // A [Transform] is ALWAYS an isometry: distances and angles survive it, and
 // scale, shear and projection are unrepresentable rather than merely
