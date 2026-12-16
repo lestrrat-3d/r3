@@ -57,8 +57,9 @@ type Frame struct {
 // NewFrame(f.Origin(), f.U(), f.V()) is f, bit for bit.
 //
 // A U or V that comes out with one nonzero component has 1 or −1 there. An axis
-// that leans on a world axis is not such an axis, however little it leans:
-// (1, 5e-324, 0) beside (0, 1, 0) is stored as given.
+// stored as given keeps the smallest lean on a world axis, as (1, 5e-324, 0) does
+// beside (0, 1, 0). Normalizing u drops a component that is at most 2⁻¹⁰⁷⁴ of the
+// largest one, so (33, 32·5e-324, 0) comes out as (1, 0, 0).
 //
 // It returns [ErrNonFinite] when origin has a NaN or infinite component: the
 // origin is stored as given, not normalized, so nothing downstream would ever
