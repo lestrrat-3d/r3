@@ -98,6 +98,8 @@ it *is* a shape, it does not.
   `ErrDegenerateFrame` on zero or collinear axes. The zero value `Frame{}` is
   invalid and says so via `IsValid()`, so a frame accepted from outside can be
   vetted before you build on it.
+- **A frame rebuilt from its own origin and axes is the same frame, bit for bit.**
+  `NewFrame` stores axes that are already orthonormal to rounding as given.
 - **`N()` is derived, never stored** (`U × V`), so a frame cannot disagree with
   its own normal.
 - **`ToLocal` is the transpose, not a matrix solve** — exact, because the axes

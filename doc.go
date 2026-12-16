@@ -28,6 +28,8 @@
 // is [NewFrame], which orthonormalizes its axes and rejects degenerate input;
 // the zero value Frame{} is invalid and is reported as such by [Frame.IsValid]
 // so callers that accept a frame from outside can reject it.
+// Axes that are already orthonormal to rounding are stored as given, so a frame
+// rebuilt from its own origin and axes is the same frame, bit for bit.
 // Because the axes are orthonormal, the inverse transform [Frame.ToLocal] is
 // three dot products (the transpose), never a matrix solve.
 //

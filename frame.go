@@ -19,6 +19,14 @@ const (
 	// constructor below.
 	frameFastMin = 0x1p-511
 	frameFastMax = 0x1p+511
+
+	// frameKeepTol is how far the squared lengths and the dot product of two axes
+	// may be from 1 and 0 for [NewFrame] to store the axes as given. With
+	// e = 2⁻⁵³, the two constructors below return squared lengths whose computed
+	// value is within 20e of 1 (12e where [Vec.Len] takes no Hypot), and
+	// [Frame.settled] leaves a dot product within the limit itself. The limit is
+	// 32e, so it accepts every frame NewFrame returns.
+	frameKeepTol = 0x1p-48
 )
 
 // Frame is a right-handed orthonormal coordinate frame in world space: an
@@ -40,6 +48,11 @@ type Frame struct {
 // below. It returns [ErrDegenerateFrame] when u or v is zero, or when the two are
 // collinear — there is then no plane, and any frame NewFrame handed back would be
 // one it had invented.
+//
+// For axes that are already orthonormal to rounding, the frame's U and V are u and
+// v themselves, bit for bit. That means each squared length is within 2⁻⁴⁸ of 1 and
+// the dot product within 2⁻⁴⁸ of 0. Every frame NewFrame returns has such axes, so
+// NewFrame(f.Origin(), f.U(), f.V()) is f.
 //
 // It returns [ErrNonFinite] when origin has a NaN or infinite component: the
 // origin is stored as given, not normalized, so nothing downstream would ever
@@ -144,10 +157,39 @@ func NewFrame(origin, u, v Vec) (Frame, error) {
 	if !u.isFinite() || !v.isFinite() {
 		return Frame{}, ErrDegenerateFrame
 	}
+	if framePairKept(u, v) {
+		return Frame{origin: origin, u: u, v: v}, nil
+	}
 	if f, ok := newFrameFast(origin, u, v); ok {
+		return f.settled()
+	}
+	f, err := newFrameSafe(origin, u, v)
+	if err != nil {
+		return Frame{}, err
+	}
+	return f.settled()
+}
+
+// settled returns f, the result of one pass over a pair of axes, or a second pass
+// over f's own axes when their dot product is not within frameKeepTol. The first
+// pass checks it only at orthoTol. Its rounding keeps it within 9e of 0 (e as in
+// [frameKeepTol]) unless a component of U is so small that its products underflow.
+// Unit axes that are orthogonal within orthoTol are far from collinear, so the
+// second pass is never refused and its dot product is within 9e.
+func (f Frame) settled() (Frame, error) {
+	if absCmp(f.u.Dot(f.v)) <= frameKeepTol {
 		return f, nil
 	}
-	return newFrameSafe(origin, u, v)
+	return newFrameSafe(f.origin, f.u, f.v)
+}
+
+// framePairKept reports whether [NewFrame] stores u and v as given. Each product
+// in [Vec.Dot] is rounded on its own, so the answer for a pair is the same on
+// every architecture.
+func framePairKept(u, v Vec) bool {
+	return absCmp(u.Dot(u)-1) <= frameKeepTol &&
+		absCmp(v.Dot(v)-1) <= frameKeepTol &&
+		absCmp(u.Dot(v)) <= frameKeepTol
 }
 
 func newFrameFast(origin, u, v Vec) (Frame, bool) {

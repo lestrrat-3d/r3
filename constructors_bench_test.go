@@ -76,6 +76,16 @@ func BenchmarkNewFrame(b *testing.B) {
 	}
 }
 
+func BenchmarkNewFrameOwnAxes(b *testing.B) {
+	frame := benchmarkConstructorFrame(b)
+	origin, u, v := frame.Origin(), frame.U(), frame.V()
+	b.ReportAllocs()
+
+	for b.Loop() {
+		constructorFrameSink, errConstructorSink = r3.NewFrame(origin, u, v)
+	}
+}
+
 func BenchmarkReflection(b *testing.B) {
 	mirror := benchmarkConstructorFrame(b)
 	b.ReportAllocs()
