@@ -31,32 +31,40 @@
 // Because the axes are orthonormal, the inverse transform [Frame.ToLocal] is
 // three dot products (the transpose), never a matrix solve.
 //
-// A [Transform] is ALWAYS an isometry: distances and angles survive it, and
-// scale, shear and projection are unrepresentable rather than merely
-// discouraged. Nothing in the package can produce a non-isometry, because every
+// That holds up to rounding. [NewFrame] stores axes that are orthonormal up to
+// rounding as given, so a frame rebuilt from its own origin and axes is the same
+// frame, bit for bit. The length of [Frame.N] is within 1.8e-15 of 1, and the
+// transpose undoes the linear map of [Frame.ToWorld] to within 4e-15 of a vector's
+// length. The calls round on top of that.
+//
+// A [Transform] is ALWAYS an isometry up to rounding: distances and angles survive
+// it, and scale, shear and projection are unrepresentable rather than merely
+// discouraged. Nothing in the package can produce one of those, because every
 // operation that yields a Transform — the constructors [Translation], [Rotation],
 // [RotationAround], [Reflection], [FromFrame], [FromBasis], and the derivations
 // [Transform.Then], [Transform.Inverse], [Screw.At] and [Transform.Interpolate]
 // (and [Transform.Screw], which refuses a reflection) — validates what it produces, not
 // merely what it consumes, and returns an error otherwise. [Identity] is the only
-// infallible one, because it takes no input and has nothing to get wrong. It is
-// why a normal transforms exactly like a direction ([Transform.ApplyDir]), with no
-// inverse transpose anywhere in the package.
+// infallible one, because it takes no input and has nothing to get wrong. A normal
+// under a rigid motion transforms like a direction, so [Transform.ApplyDir] carries it
+// up to the same rounding, with no inverse transpose anywhere in the package.
+// [FromFrame] and [Reflection] carry over the rounding of the axes the frame holds, so
+// their determinant is positive and negative, and 1 and −1 up to that.
 //
-// [Transform.Inverse] is EXACT — the transpose, never a solve — and that is a
-// claim about the arithmetic, not just the algebra. The transpose inverts a TRULY
-// orthonormal basis and nothing else: for a basis skewed by even 7e-10 it is an
-// approximation whose round trip drifts by about 1e-8. So the linear part of every
-// Transform is orthonormal to machine precision, not merely within the 1e-9
-// tolerance that ADMITS one. [FromBasis], the one door a stored-and-reloaded basis
-// comes in through, therefore orthonormalizes what it admits (Gram–Schmidt, as
-// [NewFrame] does for a Frame's axes) instead of storing it verbatim. Admission is
-// unchanged: a scale, a shear, a collapse are still rejected with
-// [ErrNotOrthonormal] rather than silently corrected into a transform the caller
-// never described. What is snapped straight is drift at the level of the tolerance
-// itself. Handedness survives — an improper basis (det = −1) comes back improper,
-// because all three vectors are orthonormalized in turn rather than the third being
-// re-derived as EX × EY, which would quietly flip a reflection into a rotation.
+// [Transform.Inverse] is the transpose, never a solve, and it undoes the linear part
+// up to rounding. The transpose inverts a TRULY orthonormal basis and nothing else:
+// for a basis skewed by even 7e-10 it is an approximation whose round trip drifts by
+// about 1e-8. So the linear part that a constructor returns is orthonormal up to
+// rounding, not merely within the 1e-9 tolerance that ADMITS one. [FromBasis], the
+// one door a stored-and-reloaded basis comes in through, therefore orthonormalizes
+// what it admits (Gram–Schmidt, as [NewFrame] does for a Frame's axes) instead of
+// storing it verbatim. Admission is unchanged: a scale, a shear, a collapse are
+// still rejected with [ErrNotOrthonormal] rather than silently corrected into a
+// transform the caller never described. What is snapped straight is drift at the
+// level of the tolerance itself. Handedness survives — an improper basis (a negative
+// determinant) comes back improper, because all three vectors are orthonormalized in
+// turn rather than the third being re-derived as EX × EY, which would quietly flip a
+// reflection into a rotation.
 //
 // Nothing non-finite may enter either type. A NaN or infinite angle, position,
 // origin or translation is rejected with [ErrNonFinite] — and so is a
@@ -65,8 +73,8 @@
 // a mirror plane far enough from the origin, [RotationAround] for a pivot far
 // enough out, and [Transform.Then] and [Transform.Inverse] for the composition
 // or the inverse of transforms that are each themselves valid. All of them are
-// fallible, so all of them can say so. A Transform that exists is a real rigid
-// motion, with no asterisk.
+// fallible, so all of them can say so. A Transform that exists is finite, and a rigid
+// motion up to rounding.
 //
 // Bigness alone is not a fault, and neither is smallness beside it; the package
 // goes out of its way to treat neither as one. A vector whose length overflows

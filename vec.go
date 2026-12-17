@@ -126,28 +126,37 @@ func ordinaryLenComponent(x float64) bool {
 // component does not, and no rigid motion can be built from it.
 func (v Vec) isFinite() bool { return isFinite(v.X) && isFinite(v.Y) && isFinite(v.Z) }
 
-// dotUnit returns v · u, where u MUST be a unit vector. That precondition is not
-// a formality: it is the whole reason the result cannot be got wrong by
-// overflowing on the way to it.
+// dotUnit returns v · u, where u MUST be a unit vector up to rounding. Where a partial
+// sum of finite products overflows, it adds them again at a quarter of their size, so
+// that no partial sum does. That sum rounds as well, so its last step, back to full
+// size, can still overflow where the exact result is in range but close to MaxFloat64.
+// The products themselves are finite for a finite v and an exact unit u; for a u that
+// is a unit vector up to rounding, the end of this comment has the exception.
 //
-// Because every component of a unit vector obeys |uᵢ| <= 1, every product vᵢ·uᵢ
-// obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64 — so the PRODUCTS can never overflow, only
-// their sum can (it can reach 3·MaxFloat64). The ordinary [Vec.Dot] sums them in
+// Every component of an exact unit vector obeys |uᵢ| <= 1, so there every product
+// vᵢ·uᵢ obeys |vᵢ·uᵢ| <= |vᵢ| <= MaxFloat64: no PRODUCT can overflow, only their
+// sum can (it can reach 3·MaxFloat64). The ordinary [Vec.Dot] sums them in
 // a fixed order and so can hit ±Inf mid-way to a result that was perfectly
 // representable, which the cold paths ([NewFrame], [Reflection]) must not accept:
 // there, an overflow is indistinguishable from a vanishing perpendicular or a
 // vanishing plane offset, and the caller is told "degenerate" about geometry that
 // was nothing of the kind.
 //
-// So: sum directly, and only if that sum is not finite, redo it with each product
-// scaled by the exact power of two ¼, which bounds the sum by ¾·MaxFloat64, and
-// scale the sum back by 4. Scaling by a power of two moves no mantissa bit, so the
-// detour is exact; and it scales the PRODUCTS, never v itself — scaling v by its
-// own largest component would annihilate a small-but-decisive component (a plane
-// at (MaxFloat64, 0, 1e-20) has offset 1e-20, and the offset is what is being
-// asked for). Only the scale-back can overflow, and it does so exactly when the
-// true dot product is past MaxFloat64 — a result worth reporting as ±Inf, which
-// the callers' finiteness guards then reject.
+// So: sum directly, and only if that sum is not finite, redo it with each product,
+// already computed, scaled by the exact power of two ¼, and scale the sum back by 4.
+// For finite products that bounds the sum by ¾·MaxFloat64. The scaling moves no
+// mantissa bit but of a product near the smallest float, whose last bits are lost
+// beside one near MaxFloat64, and it scales the PRODUCTS, never v itself — scaling v
+// by its own largest component would annihilate a small-but-decisive component (a
+// plane at (MaxFloat64, 0, 1e-20) has offset 1e-20, and the offset is what is being
+// asked for). With finite products only the scale-back can overflow, where the
+// rounded sum is past MaxFloat64. The result is then ±Inf, which the callers'
+// finiteness guards reject.
+//
+// The normal a [Frame] holds can have a component a little above 1. Its product with a
+// component of v that is as close to MaxFloat64 is ±Inf already, and the fallback
+// cannot bring it back, also where the whole dot product is finite. [Reflection] then
+// refuses, and its offset, twice that product along the normal, is out of range there.
 //
 // A NaN or infinite component of v propagates into the result, as it should.
 func (v Vec) dotUnit(u Vec) float64 {

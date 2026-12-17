@@ -8,12 +8,12 @@ This index covers the root package and omits tests, examples, and tooling.
 |---|---|---|
 | `package r3` | `doc.go` | Package r3 is a self-contained coordinate-math layer for Euclidean 3-space (ℝ³): a [Vec] vector type, an orthonormal right-handed [Frame] that carries the bidirectional transform between a plane's local (u, v, w) coordinates and world (x, y, z), and a [Transform] that is a rigid motion of the space itself. |
 | `ErrDegenerateFrame` | `frame.go` | ErrDegenerateFrame is returned by [NewFrame] when its axes are zero or collinear, so no orthonormal frame can be built from them. |
-| `Frame` | `frame.go` | Frame is a right-handed orthonormal coordinate frame in world space: an origin plus two in-plane unit axes U and V. The normal N is always U × V and is derived, never stored, so the frame cannot disagree with its own normal. |
+| `Frame` | `frame.go` | Frame is a right-handed coordinate frame in world space, orthonormal up to rounding: an origin plus two in-plane unit axes U and V. The normal N is always U × V and is derived, never stored, so the frame cannot disagree with its own normal. |
 | `NewFrame` | `frame.go` | NewFrame returns an orthonormal right-handed frame at origin whose first axis is along u and whose second axis lies in the u–v plane. |
 | `Frame.Origin` | `frame.go` | Origin returns the world position of the frame's local (0, 0, 0). |
 | `Frame.U` | `frame.go` | U returns the frame's first in-plane unit axis. |
 | `Frame.V` | `frame.go` | V returns the frame's second in-plane unit axis. |
-| `Frame.N` | `frame.go` | N returns the frame's unit normal, U × V. It is derived on every call, never stored. |
+| `Frame.N` | `frame.go` | N returns the frame's unit normal, U × V. It is derived on every call, never stored: the rounded cross product of the axes as held. |
 | `Frame.IsValid` | `frame.go` | IsValid reports whether the frame's origin is finite and its axes are unit length and mutually orthogonal. |
 | `Frame.Equal` | `frame.go` | Equal reports whether f and o agree within tol, comparing the origin and both in-plane axes. |
 | `Frame.ToWorld` | `frame.go` | ToWorld maps a local coordinate (u along U, v along V, w along N) to world space. |
@@ -42,7 +42,7 @@ This index covers the root package and omits tests, examples, and tooling.
 | `Rotation` | `transform.go` | Rotation returns a right-handed rotation of angle about axis, through the origin. |
 | `RotationAround` | `transform.go` | RotationAround returns a right-handed rotation of angle about the axis through center along axis. |
 | `Reflection` | `transform.go` | Reflection returns the reflection across the plane of mirror — the plane through the frame's origin spanned by its U and V axes. |
-| `FromFrame` | `transform.go` | FromFrame returns the transform that maps frame-local coordinates to world coordinates: FromFrame(f).Apply(local) is f.ToWorld(local), and its inverse is f.ToLocal. |
+| `FromFrame` | `transform.go` | FromFrame returns the transform that maps frame-local coordinates to world coordinates: FromFrame(f).Apply(local) is f.ToWorld(local), and its inverse is f.ToLocal, up to rounding. |
 | `FromBasis` | `transform.go` | FromBasis rebuilds a transform from a linear part and a translation — the inverse of reading [Transform.Basis] and [Transform.Translation] out. |
 | `Transform.Apply` | `transform.go` | Apply maps a point: the linear part, then the translation. |
 | `Transform.ApplyDir` | `transform.go` | ApplyDir maps a direction: the linear part only, with no translation. |
