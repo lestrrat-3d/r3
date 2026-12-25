@@ -64,7 +64,8 @@
 // level of the tolerance itself. Handedness survives — an improper basis (a negative
 // determinant) comes back improper, because all three vectors are orthonormalized in
 // turn rather than the third being re-derived as EX × EY, which would quietly flip a
-// reflection into a rotation.
+// reflection into a rotation. [Transform.Then] does the same with a product whose
+// rounding has added up past 2⁻⁴⁸, so a long chain of placements stays rigid too.
 //
 // Nothing non-finite may enter either type. A NaN or infinite angle, position,
 // origin or translation is rejected with [ErrNonFinite] — and so is a

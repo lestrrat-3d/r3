@@ -155,7 +155,8 @@ it *is* a shape, it does not.
   drift is snapped straight — and **handedness survives it**: a reflection
   (a negative determinant) comes back a reflection, because all three vectors are
   orthonormalized in turn instead of the third being re-derived as `EX × EY`, which would flip an
-  improper basis proper without a word.
+  improper basis proper without a word. `Then` does the same with a product whose
+  rounding has added up past 2⁻⁴⁸, so a long chain of placements stays rigid too.
 - **A normal transforms like a direction** (`ApplyDir`), up to the rounding of the
   linear part. No inverse transpose, anywhere. Under a general affine map normals need
   one and everybody forgets; here there is none to forget.
