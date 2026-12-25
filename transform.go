@@ -460,18 +460,19 @@ func (t Transform) ApplyDir(d Vec) Vec {
 // MaxFloat64. That conservative rejection is an accepted limit of the hot path,
 // not an oversight; see [Transform.ApplyDir] for why it is not bought off.
 //
+// The result stays rigid however long the chain is. Rounding takes each product a
+// little further from orthonormal, and [Transform.Inverse] and [Frame.ToLocal] rely
+// on it staying within rounding. So a product whose axes are off unit length or
+// square by more than 2⁻⁴⁸, about 3.6e-15, gets the orthonormal basis [FromBasis]
+// makes of it, which keeps its handedness. That moves each axis by less than 1e-13,
+// and the translation not at all. The figure takes [math.Sincos] to return a pair whose
+// squares add up to 1 within 2⁻⁵¹, which is tested and not proved. A product within that limit
+// is returned as computed, and so is one with an operand that does not turn at all:
+// composing with a [Translation], or with [Identity], keeps the values of the basis.
+//
 // It returns [ErrNotOrthonormal] when the composed linear part is not orthonormal
-// within tolerance. This is NOT an overflow — the images of unit vectors under an
-// orthonormal basis stay bounded — it is orthonormality error accumulating.
-// Orthonormality is judged with slack (1e-9), and slack composes: a linear part
-// whose EX·EY is 7e-10 is inside the tolerance and IsValid says so, yet composed
-// with itself it doubles to 1.4e-9, which is outside. Two valid transforms, an
-// invalid product: the linear part has to be checked, not reasoned away. That the
-// constructors now leave no slack of their own to compose ([FromBasis]
-// orthonormalizes; [Rotation] and [Reflection] are exact bar rounding) shrinks the
-// case, it does not close it — rounding still accumulates over a long chain, and
-// the same check rejects a zero-value receiver or argument, whose zero basis
-// composes to a zero basis.
+// within the 1e-9 tolerance, which a zero-value receiver or argument causes: its
+// zero basis composes to a zero basis.
 func (t Transform) Then(next Transform) (Transform, error) {
 	out := Transform{
 		ex: next.ApplyDir(t.ex),
@@ -479,10 +480,42 @@ func (t Transform) Then(next Transform) (Transform, error) {
 		ez: next.ApplyDir(t.ez),
 		t:  next.Apply(t.t),
 	}
+	if out.t.isFinite() && out.settled() {
+		return out, nil
+	}
 	if err := out.validate(); err != nil {
 		return Transform{}, err
 	}
+	if t.unturned() || next.unturned() {
+		// The products with ones and zeros are exact.
+		return out, nil
+	}
+	b, ok := orthonormalize(out.Basis())
+	if !ok {
+		return Transform{}, ErrNotOrthonormal
+	}
+	out.ex, out.ey, out.ez = b.EX, b.EY, b.EZ
 	return out, nil
+}
+
+// settledTol is how far a product's axes may be off unit length and square before
+// [Transform.Then] restores them. One rotation is off by up to about 3e-15.
+const settledTol = 0x1p-48
+
+// settled reports whether t's basis is orthonormal to within settledTol. A NaN
+// component fails it.
+func (t Transform) settled() bool {
+	return absCmp(t.ex.Dot(t.ex)-1) <= settledTol &&
+		absCmp(t.ey.Dot(t.ey)-1) <= settledTol &&
+		absCmp(t.ez.Dot(t.ez)-1) <= settledTol &&
+		absCmp(t.ex.Dot(t.ey)) <= settledTol &&
+		absCmp(t.ey.Dot(t.ez)) <= settledTol &&
+		absCmp(t.ez.Dot(t.ex)) <= settledTol
+}
+
+// unturned reports whether t's linear part is exactly the identity.
+func (t Transform) unturned() bool {
+	return t.ex == (Vec{X: 1}) && t.ey == (Vec{Y: 1}) && t.ez == (Vec{Z: 1})
 }
 
 // validate reports why t is not a rigid motion, or nil when it is one. It is the
@@ -520,8 +553,8 @@ func (t Transform) validate() error {
 // excluded from the type.
 //
 // That rests on every constructor returning a linear part that is orthonormal up to
-// rounding rather than merely within the 1e-9 tolerance that ADMITS one. A long chain
-// of [Transform.Then] adds its rounding up, within that tolerance. The
+// rounding rather than merely within the 1e-9 tolerance that ADMITS one, and on
+// [Transform.Then] keeping a long chain there. The
 // transpose is the exact inverse of a truly orthonormal basis and of nothing else:
 // for a basis skewed by even 7e-10 it is only an approximation, and the round trip
 // drifts by about 1e-8 — which is why [FromBasis], the one door such a basis could

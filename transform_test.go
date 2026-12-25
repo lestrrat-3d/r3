@@ -2,6 +2,7 @@ package r3_test
 
 import (
 	"math"
+	"math/big"
 	"math/rand/v2"
 	"testing"
 
@@ -102,6 +103,96 @@ func TestTransformApply(t *testing.T) {
 	})
 }
 
+// basisDefect is how far tr's axes are off unit length squared and square to each other.
+func basisDefect(tr r3.Transform) float64 {
+	b := tr.Basis()
+	return max(math.Abs(b.EX.Dot(b.EX)-1), math.Abs(b.EY.Dot(b.EY)-1), math.Abs(b.EZ.Dot(b.EZ)-1),
+		math.Abs(b.EX.Dot(b.EY)), math.Abs(b.EY.Dot(b.EZ)), math.Abs(b.EZ.Dot(b.EX)))
+}
+
+// basisBits is tr's basis bit for bit.
+func basisBits(tr r3.Transform) [9]uint64 {
+	var bits [9]uint64
+	b := tr.Basis()
+	for i, v := range []r3.Vec{b.EX, b.EY, b.EZ} {
+		bits[3*i], bits[3*i+1], bits[3*i+2] = math.Float64bits(v.X), math.Float64bits(v.Y), math.Float64bits(v.Z)
+	}
+	return bits
+}
+
+// exactDefect is the sum of the squared entries of BᵀB − I for tr's basis B, as an exact fraction. Its root bounds the
+// operator norm.
+func exactDefect(tr r3.Transform) *big.Rat {
+	b := tr.Basis()
+	axes := [3][3]float64{{b.EX.X, b.EX.Y, b.EX.Z}, {b.EY.X, b.EY.Y, b.EY.Z}, {b.EZ.X, b.EZ.Y, b.EZ.Z}}
+	sum := new(big.Rat)
+	for i := range axes {
+		for j := range axes {
+			dot := new(big.Rat)
+			for k := range 3 {
+				dot.Add(dot, exactProduct(axes[i][k], axes[j][k]))
+			}
+			if i == j {
+				dot.Sub(dot, big.NewRat(1, 1))
+			}
+			sum.Add(sum, dot.Mul(dot, dot))
+		}
+	}
+	return sum
+}
+
+func exactProduct(a, b float64) *big.Rat {
+	return new(big.Rat).Mul(new(big.Rat).SetFloat64(a), new(big.Rat).SetFloat64(b))
+}
+
+// Then's bound on how far it moves an axis starts from every Transform being this close to rigid, in every way to get one.
+func TestTransformsAreRigidToRounding(t *testing.T) {
+	t.Parallel()
+
+	const u = 0x1p-53
+	within := func(tr r3.Transform, limit float64) bool {
+		return exactDefect(tr).Cmp(exactProduct(limit, limit)) <= 0
+	}
+	rng := rand.New(rand.NewPCG(11, 12))
+	must := func(tr r3.Transform, err error) r3.Transform {
+		require.NoError(t, err)
+		return tr
+	}
+	// NewFrame keeps axes this far off unit length, and Reflection reads their cross product as the normal.
+	long, err := r3.NewFrame(r3.Vec{}, r3.NewVec(1+4*u, u, 0), r3.NewVec(-u, 1+4*u, 0))
+	require.NoError(t, err)
+	mirror := must(r3.Reflection(long))
+	require.False(t, within(mirror, 32*u))
+	require.True(t, within(mirror, 180*u))
+
+	pose := r3.Identity()
+	for range 3000 {
+		plane, err := r3.NewFrame(randVec(rng), randVec(rng), randVec(rng))
+		require.NoError(t, err)
+		angle := units.Radians(rng.Float64()*20 - 10)
+		sin, cos := math.Sincos(angle.Base())
+		off := exactProduct(sin, sin)
+		off.Add(off, exactProduct(cos, cos)).Sub(off, big.NewRat(1, 1))
+		require.LessOrEqual(t, off.Abs(off).Cmp(exactProduct(4, u)), 0, "the sine and cosine Rotation starts from")
+		turn := must(r3.Rotation(randVec(rng), angle))
+		b := turn.Basis()
+		b.EY = b.EY.Add(b.EX.Scale(5e-10))
+		b.EZ = b.EZ.Scale(1 - 5e-10)
+		for name, tr := range map[string]r3.Transform{
+			"rotation":        turn,
+			"rotation around": must(r3.RotationAround(randVec(rng), randVec(rng), angle)),
+			"reflection":      must(r3.Reflection(plane)),
+			"frame":           must(r3.FromFrame(plane)),
+			"basis":           must(r3.FromBasis(b, randVec(rng))),
+			"screw":           must(r3.Screw{Point: randVec(rng), Axis: randVec(rng), Angle: angle, Slide: 3}.At(rng.Float64())),
+		} {
+			require.True(t, within(tr, 180*u), name)
+			pose = must(must(pose.Then(tr)).Inverse())
+			require.True(t, within(pose, 180*u), "pose after %s", name)
+		}
+	}
+}
+
 func TestTransformThen(t *testing.T) {
 	t.Parallel()
 
@@ -148,6 +239,129 @@ func TestTransformThen(t *testing.T) {
 			require.NoError(t, err)
 			acc = next
 			require.True(t, acc.IsValid())
+		}
+	})
+
+	t.Run("a chain stays orthonormal to rounding", func(t *testing.T) {
+		t.Parallel()
+
+		// A turn composed with itself doubles its rounding each time. Left alone, forty
+		// doublings of these turns pass the 1e-9 tolerance and the chain is refused.
+		for _, angle := range []float64{0.001, 0.002, 0.003, 0.7} {
+			for _, axis := range []r3.Vec{axisZ, r3.NewVec(1.25, -2.5, 3.75)} {
+				tr, err := r3.Rotation(axis, units.Radians(angle))
+				require.NoError(t, err)
+				for range 60 {
+					tr, err = tr.Then(tr)
+					require.NoError(t, err)
+				}
+				require.LessOrEqual(t, basisDefect(tr), 0x1p-47)
+				require.False(t, tr.IsReflection())
+			}
+		}
+	})
+
+	t.Run("a chain keeps its handedness", func(t *testing.T) {
+		t.Parallel()
+
+		rng := rand.New(rand.NewPCG(9, 10))
+		acc, mirrored := r3.Identity(), false
+		for range 2000 {
+			next := randTransform(t, rng)
+			if rng.IntN(2) == 0 {
+				plane, err := r3.NewFrame(randVec(rng), randVec(rng), randVec(rng))
+				require.NoError(t, err)
+				next, err = r3.Reflection(plane)
+				require.NoError(t, err)
+			}
+			if next.IsReflection() {
+				mirrored = !mirrored
+			}
+			var err error
+			acc, err = acc.Then(next)
+			require.NoError(t, err)
+			require.Equal(t, mirrored, acc.IsReflection())
+			require.LessOrEqual(t, basisDefect(acc), 0x1p-47)
+		}
+	})
+
+	t.Run("a product past the limit gets the basis FromBasis makes of it", func(t *testing.T) {
+		t.Parallel()
+
+		skew := r3.Basis{EX: r3.NewVec(1, 0, 0), EY: r3.NewVec(3e-10, 1, 0), EZ: r3.NewVec(0, 0, -1)}
+		tr := r3.TransformWithBasis(skew, r3.NewVec(1, 2, 3))
+		turn, err := r3.Rotation(r3.NewVec(1, 2, 3), units.Radians(0.5))
+		require.NoError(t, err)
+		got, err := tr.Then(turn)
+		require.NoError(t, err)
+		product := r3.Basis{EX: turn.ApplyDir(skew.EX), EY: turn.ApplyDir(skew.EY), EZ: turn.ApplyDir(skew.EZ)}
+		want, err := r3.FromBasis(product, turn.Apply(r3.NewVec(1, 2, 3)))
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		require.True(t, got.IsReflection(), "the mirrored basis stays mirrored")
+		require.LessOrEqual(t, basisDefect(got), 0x1p-48)
+	})
+
+	t.Run("a product within the limit is returned as computed", func(t *testing.T) {
+		t.Parallel()
+
+		a, err := r3.Rotation(r3.NewVec(1.25, -2.5, 3.75), units.Degrees(37))
+		require.NoError(t, err)
+		b, err := r3.Rotation(r3.NewVec(-0.5, 1.5, 2), units.Degrees(71))
+		require.NoError(t, err)
+		got, err := a.Then(b)
+		require.NoError(t, err)
+		require.Equal(t, r3.Basis{
+			EX: b.ApplyDir(a.Basis().EX), EY: b.ApplyDir(a.Basis().EY), EZ: b.ApplyDir(a.Basis().EZ),
+		}, got.Basis())
+	})
+
+	t.Run("a shift keeps the values of the basis", func(t *testing.T) {
+		t.Parallel()
+
+		// The columns of an inverse are the rows of what it inverts, which can lie past
+		// the limit. A pose that is only moved must not turn, so the skew here is well
+		// past it.
+		skew := r3.Basis{EX: r3.NewVec(1, 0, 0), EY: r3.NewVec(3e-10, 1, 0), EZ: r3.NewVec(0, 0, 1)}
+		tr := r3.TransformWithBasis(skew, r3.NewVec(1, 2, 3))
+		shift, err := r3.Translation(r3.NewVec(4, 5, 6))
+		require.NoError(t, err)
+		after, err := tr.Then(shift)
+		require.NoError(t, err)
+		require.Equal(t, skew, after.Basis())
+		require.Equal(t, r3.NewVec(5, 7, 9), after.Translation())
+		before, err := shift.Then(tr)
+		require.NoError(t, err)
+		require.Equal(t, skew, before.Basis())
+
+		// Zeros of both signs, which == does not tell apart, come out as the plain product has them.
+		turn, err := r3.Rotation(axisZ, units.Degrees(-90))
+		require.NoError(t, err)
+		turn, err = turn.Inverse()
+		require.NoError(t, err)
+		mirror := r3.TransformWithBasis(r3.Basis{
+			EX: r3.NewVec(math.Copysign(0, -1), -1, math.Copysign(0, -1)), EY: r3.NewVec(1, math.Copysign(0, -1), 0), EZ: r3.NewVec(0, 0, 1),
+		}, r3.Vec{})
+		minus := math.Copysign(0, -1)
+		half := r3.TransformWithBasis(r3.Basis{
+			EX: r3.NewVec(-1, minus, minus), EY: r3.NewVec(minus, -1, 0), EZ: r3.NewVec(0, 0, 1),
+		}, r3.Vec{})
+		frame, err := r3.NewFrame(r3.Vec{}, r3.NewVec(1, minus, 0), r3.NewVec(0, 1, 0))
+		require.NoError(t, err)
+		still, err := r3.FromFrame(frame)
+		require.NoError(t, err)
+		require.NotEqual(t, basisBits(r3.Identity()), basisBits(still))
+		for _, tr := range []r3.Transform{turn, mirror, half, still} {
+			for _, pair := range [][2]r3.Transform{{tr, shift}, {shift, tr}} {
+				got, err := pair[0].Then(pair[1])
+				require.NoError(t, err)
+				b := pair[0].Basis()
+				product := r3.TransformWithBasis(r3.Basis{
+					EX: pair[1].ApplyDir(b.EX), EY: pair[1].ApplyDir(b.EY), EZ: pair[1].ApplyDir(b.EZ),
+				}, r3.Vec{})
+				require.Equal(t, basisBits(product), basisBits(got))
+				require.Equal(t, tr.Basis(), got.Basis())
+			}
 		}
 	})
 
@@ -269,9 +483,8 @@ func TestTransformThen(t *testing.T) {
 		//
 		// No exported constructor produces such a transform any more — FromBasis, the
 		// one that used to, now orthonormalizes what it admits — so the skew is
-		// installed directly. The guard still has to hold: rounding accumulates over a
-		// long chain, and Then must judge the linear part it PRODUCES rather than
-		// trust the ones it was given.
+		// installed directly. The guard still has to hold: Then must judge the linear
+		// part it PRODUCES rather than trust the ones it was given.
 		b := r3.Basis{EX: r3.NewVec(1, 0, 0), EY: r3.NewVec(7e-10, 1, 0), EZ: r3.NewVec(0, 0, 1)}
 		a := r3.TransformWithBasis(b, r3.Vec{})
 		require.True(t, a.IsValid(), "the transform being composed really is valid")
