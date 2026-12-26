@@ -94,8 +94,8 @@ Two consequences the reader should expect:
   `Screw` returns. The angle is read from the matrix, which does not remember how many turns built it.
 - A rotation of exactly `π` built by `Rotation(n, Radians(π))` stores `sin(π_float64) ≈ +1.2e-16`, which is
   nonzero, so the axis sign comes from it (`+n`), not from the first-nonzero-component rule. That rule applies to a
-  linear part that is symmetric to the bit, such as `FromBasis(Basis{EX: (−1,0,0), EY: (0,−1,0), EZ: (0,0,1)}, 0)`,
-  which yields `Axis = (0, 0, 1)`.
+  linear part that is symmetric to the bit, such as `Rotation(axisZ, Degrees(180))`, which is exact, or
+  `FromBasis(Basis{EX: (−1,0,0), EY: (0,−1,0), EZ: (0,0,1)}, 0)`; both yield `Axis = (0, 0, 1)`.
 
 ## 4. `Transform.Screw`
 
@@ -362,7 +362,8 @@ Tests. Each row is a `t.Run` name under the named top-level test; each must be s
 | `angle and axis of a known rotation` | `Rotation(n, θ)` for `n` random and `θ` in `{1e-3, 0.5, π/2, 2, π − 1e-3, π}`: `Angle` within `1e-12`, `Axis` within `1e-12` of `n̂` (`±` at `θ = π`) | regime split, column choice |
 | `near pi uses the symmetric part` | `Rotation((1,1,1), π − 1e-8)`: `Axis` within `1e-12` of `(1,1,1)/√3`, rebuild within `1e-12` | regime C replaced by B (`4e-8` error) |
 | `an exact half-turn with a symmetric linear part` | `FromBasis({(−1,0,0),(0,−1,0),(0,0,1)}, 0)`: `Angle = π` exactly, `Axis = (0,0,1)` exactly (no `−0`) | canonical sign rule, `canonicalZero` |
-| `a half-turn's axis sign follows the stored residue` | `Rotation(Z, 180°)` and `Rotation(Z, −180°)` both give `Angle = π` and `Axis = ±Z`; each rebuilds within `1e-12` | step 4 |
+| `a half-turn's axis sign follows the stored residue` | `Rotation(Z, Radians(π))` and `Rotation(Z, Radians(−π))` both give `Angle = π` and `Axis = ±Z`; each rebuilds within `1e-12` | step 4 |
+| `a half-turn in degrees leaves no residue` | `Rotation(Z, 180°)` and `Rotation(Z, −180°)` both give `Axis = Z` exactly | step 4 |
 | `a tiny rotation with a sideways translation` | `Rotation(Z, 1e-8).Then(Translation((1,0,0)))`: `Angle = 1e-8` within `1e-18`, `Point ≈ (0.5, 1e8, 0)` within `1e-4`, rebuild within `1e-12` | `1 − cos` instead of `2 sin²` in `At` (`5e-9` error); `Normalize` instead of `direction` at `1e-13` |
 | `a rotation below Normalize's floor` | `Rotation(Z, 1e-13).Then(Translation((1,0,0)))` decomposes with nil error and rebuilds within `1e-12` | `Normalize` in regime B |
 | `a full turn is a near-zero rotation` | `Rotation(Z, 2π)`: `Angle < 1e-15`, `Slide = 0`, rebuild within `1e-12` | a claim of `2π` |

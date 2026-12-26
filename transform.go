@@ -117,6 +117,11 @@ func Translation(v Vec) (Transform, error) {
 // by an infinite amount and none by NaN, so there is nothing to return but an
 // error.
 //
+// A whole number of quarter turns, given in degrees about a coordinate axis, is
+// exact: the linear part holds only 0, 1 and −1, and every zero is +0. Other
+// angles and other axes use the floating-point path. That includes the same turn
+// given in radians: π/2 is not a float64, so it leaves entries of about 6e-17.
+//
 // To rotate about an axis that does not pass through the origin, use
 // [RotationAround].
 func Rotation(axis Vec, angle units.Value) (Transform, error) {
@@ -137,12 +142,51 @@ func Rotation(axis Vec, angle units.Value) (Transform, error) {
 	if !isFinite(rad) {
 		return Transform{}, ErrNonFinite
 	}
+	if exact, ok := quarterTurns(axis, angle); ok {
+		return exact, nil
+	}
 	sin, cos := math.Sincos(rad)
 	return Transform{
 		ex: rodrigues(Vec{X: 1}, n, sin, cos),
 		ey: rodrigues(Vec{Y: 1}, n, sin, cos),
 		ez: rodrigues(Vec{Z: 1}, n, sin, cos),
 	}, nil
+}
+
+// quarterTurns returns the exact rotation when angle is finite, carried in degrees
+// and a multiple of 90, and axis runs along a coordinate axis. The remainders are
+// exact, so no other angle qualifies.
+func quarterTurns(axis Vec, angle units.Value) (Transform, bool) {
+	if angle.Unit() != units.Degree || math.Mod(angle.Mag(), 90) != 0 {
+		return Transform{}, false
+	}
+	var n Vec
+	switch {
+	case axis.Y == 0 && axis.Z == 0:
+		n.X = math.Copysign(1, axis.X)
+	case axis.X == 0 && axis.Z == 0:
+		n.Y = math.Copysign(1, axis.Y)
+	case axis.X == 0 && axis.Y == 0:
+		n.Z = math.Copysign(1, axis.Z)
+	default:
+		return Transform{}, false
+	}
+	var sin, cos float64
+	switch math.Mod(angle.Mag(), 360) {
+	case 90, -270:
+		sin = 1
+	case 180, -180:
+		cos = -1
+	case 270, -90:
+		sin = -1
+	default:
+		cos = 1
+	}
+	return Transform{
+		ex: canonicalVec(rodrigues(Vec{X: 1}, n, sin, cos)),
+		ey: canonicalVec(rodrigues(Vec{Y: 1}, n, sin, cos)),
+		ez: canonicalVec(rodrigues(Vec{Z: 1}, n, sin, cos)),
+	}, true
 }
 
 // rodrigues rotates v about the unit axis n by the angle whose sine and cosine

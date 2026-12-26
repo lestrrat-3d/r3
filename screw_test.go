@@ -180,11 +180,19 @@ func TestTransformScrew(t *testing.T) {
 
 	t.Run("a half-turn's axis sign follows the stored residue", func(t *testing.T) {
 		t.Parallel()
-		for _, deg := range []float64{180, -180} {
-			tr := must(r3.Rotation(axisZ, units.Degrees(deg)))
+		for _, rad := range []float64{math.Pi, -math.Pi} {
+			tr := must(r3.Rotation(axisZ, units.Radians(rad)))
 			sc := rebuild(t, tr, screwTol)
 			require.InDelta(t, math.Pi, screwRadians(t, sc), screwTol)
 			require.True(t, sc.Axis.Equal(axisZ, screwTol) || sc.Axis.Equal(axisZ.Scale(-1), screwTol))
+		}
+	})
+
+	t.Run("a half-turn in degrees leaves no residue", func(t *testing.T) {
+		t.Parallel()
+		for _, deg := range []float64{180, -180} {
+			sc := rebuild(t, must(r3.Rotation(axisZ, units.Degrees(deg))), screwTol)
+			require.Equal(t, axisZ, sc.Axis)
 		}
 	})
 

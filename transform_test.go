@@ -546,6 +546,73 @@ func TestRotation(t *testing.T) {
 		require.True(t, tr.ApplyDir(axisZ).Equal(axisZ, tol), "the axis is fixed")
 	})
 
+	t.Run("quarter turns in degrees about a coordinate axis are exact", func(t *testing.T) {
+		t.Parallel()
+
+		axes := [3]r3.Vec{axisX, axisY, axisZ}
+		for i, axis := range axes {
+			// About axes[i], a quarter turn takes u to v and v to -u.
+			u, v := axes[(i+1)%3], axes[(i+2)%3]
+			for quarters := -9; quarters <= 9; quarters++ {
+				for _, scale := range []float64{1, -1, 0.7, -3, 1e-20, -math.SmallestNonzeroFloat64, 1e300} {
+					turns := quarters
+					if scale < 0 {
+						turns = -quarters
+					}
+					cos := [4]float64{1, 0, -1, 0}[((turns%4)+4)%4]
+					sin := [4]float64{0, 1, 0, -1}[((turns%4)+4)%4]
+					tr, err := r3.Rotation(axis.Scale(scale), units.Degrees(90*float64(quarters)))
+					require.NoError(t, err)
+					require.True(t, tr.IsValid())
+					for _, c := range []struct{ from, to r3.Vec }{
+						{axis, axis}, {u, u.Scale(cos).Add(v.Scale(sin))}, {v, v.Scale(cos).Sub(u.Scale(sin))},
+					} {
+						require.Equal(t, c.to, tr.ApplyDir(c.from), "%d quarters about %v", quarters, axis.Scale(scale))
+					}
+					basis := tr.Basis()
+					for _, column := range []r3.Vec{basis.EX, basis.EY, basis.EZ} {
+						for _, x := range []float64{column.X, column.Y, column.Z} {
+							require.True(t, x == 1 || x == -1 || math.Float64bits(x) == 0, "entry %v", x)
+						}
+					}
+				}
+			}
+		}
+
+		around, err := r3.RotationAround(r3.NewVec(10, 20, 30), axisZ, units.Degrees(90))
+		require.NoError(t, err)
+		require.Equal(t, r3.NewVec(28, 13, 33), around.Apply(r3.NewVec(3, 2, 33)))
+	})
+
+	t.Run("no other rotation is taken for a quarter turn", func(t *testing.T) {
+		t.Parallel()
+
+		for _, c := range []struct {
+			axis  r3.Vec
+			angle units.Value
+		}{
+			{axisZ, units.Degrees(math.Nextafter(90, 0))},
+			{axisX, units.Degrees(math.Nextafter(180, 200))},
+			{axisY, units.Degrees(45)},
+			{axisZ, units.Degrees(30)},
+			{r3.NewVec(1, 2, 3), units.Degrees(90)},
+			{r3.NewVec(1e-20, 0, 1), units.Degrees(270)},
+		} {
+			rad, err := c.angle.In(units.Radian)
+			require.NoError(t, err)
+			want, err := r3.Rotation(c.axis, units.Radians(rad))
+			require.NoError(t, err)
+			got, err := r3.Rotation(c.axis, c.angle)
+			require.NoError(t, err)
+			require.Equal(t, want, got, "%v about %v", c.angle, c.axis)
+		}
+
+		// The float64 nearest π/2 is not a quarter turn.
+		rad, err := r3.Rotation(axisZ, units.Radians(math.Pi/2))
+		require.NoError(t, err)
+		require.NotZero(t, rad.Basis().EX.X)
+	})
+
 	t.Run("degrees and radians agree", func(t *testing.T) {
 		t.Parallel()
 
